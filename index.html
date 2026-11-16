@@ -9,6 +9,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
   <!-- Google Identity Services -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <!-- Supabase Client -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 
   <style>
     [data-theme="light"] {
@@ -112,8 +114,9 @@
       position: sticky; top: 0; z-index: 50;
       transition: background 0.3s, border-color 0.3s;
     }
-    .header-left { display: flex; align-items: center; }
+    .header-left { display: flex; align-items: center; gap: 12px; }
     .title { font-family: 'Special Elite', cursive; font-size: 21px; color: var(--text); line-height: 1; letter-spacing: 0.01em; }
+    .sync-badge { font-size: 11px; color: var(--text-muted); opacity: 0.8; }
     .header-right { display: flex; align-items: center; gap: 8px; }
 
     .icon-btn {
@@ -177,7 +180,6 @@
     .cal-strip.open {
       grid-template-rows: 1fr;
     }
-    /* inner wrapper absorbs the overflow:hidden clipping */
     .cal-strip-inner {
       overflow: hidden;
       padding: 0 40px;
@@ -214,7 +216,6 @@
       font-style: italic;
     }
 
-    /* Day columns */
     .cal-days {
       display: grid;
       grid-template-columns: repeat(7, 1fr);
@@ -376,6 +377,7 @@
   <header>
     <div class="header-left">
       <div class="title">Weekly Planner</div>
+      <span class="sync-badge" id="syncBadge">Syncing…</span>
     </div>
     <div class="header-right">
       <!-- Calendar toggle -->
@@ -466,6 +468,13 @@
 
 <script>
   // ─────────────────────────────────────────────
+  // SUPABASE CONFIG
+  // ─────────────────────────────────────────────
+  const SUPABASE_URL = 'https://wfrcoyilbjdyavtpwzlx.supabase.co';
+  const SUPABASE_KEY = 'sb_publishable_rNfTnEodI0dJSdhVZOfKJQ_VnTHceJY';
+  const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  // ─────────────────────────────────────────────
   // CONFIG
   // ─────────────────────────────────────────────
   const CLIENT_ID   = '87556398231-l6uq5b7jlcpm388l5e1sc2ukoiqj2kq3.apps.googleusercontent.com';
@@ -502,18 +511,58 @@
   let calEvents = [];
 
   // ─────────────────────────────────────────────
-  // PERSISTENCE
+  // PERSISTENCE (Supabase Cloud + Local Backup)
   // ─────────────────────────────────────────────
-  function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 400); }
-  function saveNow() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({
-        roles, qotw, theme: currentTheme, bgIdx: currentBgIdx,
-        wallpaperDataUrl, wallpaperFilename
-      }));
-    } catch(e) { console.warn('Save failed:', e); }
+  const syncBadge = document.getElementById('syncBadge');
+
+  function scheduleSave() {
+    clearTimeout(saveTimer);
+    if (syncBadge) syncBadge.textContent = 'Saving…';
+    saveTimer = setTimeout(saveNow, 600);
   }
-  function loadState() {
+
+  async function saveNow() {
+    const stateObj = {
+      roles, qotw, theme: currentTheme, bgIdx: currentBgIdx,
+      wallpaperDataUrl, wallpaperFilename
+    };
+
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(stateObj));
+    } catch(e) {}
+
+    try {
+      if (syncBadge) syncBadge.textContent = 'Saving…';
+      const { error } = await db
+        .from('planner_data')
+        .update({ content: stateObj, updated_at: new Date().toISOString() })
+        .eq('id', 1);
+
+      if (error) throw error;
+      if (syncBadge) syncBadge.textContent = 'Saved to cloud';
+    } catch(e) {
+      console.warn('Cloud save failed:', e);
+      if (syncBadge) syncBadge.textContent = 'Offline (saved locally)';
+    }
+  }
+
+  async function loadStateFromCloud() {
+    try {
+      const { data, error } = await db
+        .from('planner_data')
+        .select('content')
+        .eq('id', 1)
+        .single();
+
+      if (error) throw error;
+      if (syncBadge) syncBadge.textContent = 'Synced';
+      if (data && data.content && Object.keys(data.content).length > 0) {
+        return data.content;
+      }
+    } catch(e) {
+      console.warn('Cloud load failed, falling back to local:', e);
+      if (syncBadge) syncBadge.textContent = 'Offline mode';
+    }
     try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch { return null; }
   }
 
@@ -637,7 +686,6 @@
       labelRow.appendChild(dayNum);
       col.appendChild(labelRow);
 
-      // All events for this day — no cap
       const dayEvents = calEvents.filter(ev => {
         const start = ev.start?.dateTime ? new Date(ev.start.dateTime) : ev.start?.date ? new Date(ev.start.date + 'T00:00:00') : null;
         return start && isSameDay(start, day);
@@ -687,7 +735,6 @@
       });
 
       if (res.status === 401) {
-        // Token expired — sign out and prompt re-auth
         handleSignOut();
         calStatus.textContent = 'Session expired — please reconnect';
         return;
@@ -709,7 +756,6 @@
   let tokenClient = null;
 
   function initGoogleAuth() {
-    // google.accounts.oauth2 is loaded async — wait for it
     if (typeof google === 'undefined' || !google.accounts) {
       setTimeout(initGoogleAuth, 200);
       return;
@@ -1029,11 +1075,11 @@
   // ─────────────────────────────────────────────
   // INIT
   // ─────────────────────────────────────────────
-  (function init() {
+  (async function init() {
     buildSwatches();
     initGoogleAuth();
 
-    const saved = loadState();
+    const saved = await loadStateFromCloud();
     if (saved) {
       roles = Array.isArray(saved.roles) ? saved.roles : [];
       const theme = saved.theme === 'dark' ? 'dark' : 'light';
