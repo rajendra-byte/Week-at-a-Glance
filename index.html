@@ -522,10 +522,34 @@
   }
 
   async function saveNow() {
-    const stateObj = {
+    // Save EVERYTHING (including wallpaper) locally on this device
+    const localState = {
       roles, qotw, theme: currentTheme, bgIdx: currentBgIdx,
       wallpaperDataUrl, wallpaperFilename
     };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(localState));
+    } catch(e) {}
+
+    // Send ONLY lightweight text/settings to Supabase cloud
+    const cloudState = {
+      roles, qotw, theme: currentTheme, bgIdx: currentBgIdx
+    };
+
+    try {
+      if (syncBadge) syncBadge.textContent = 'Saving…';
+      const { error } = await db
+        .from('planner_data')
+        .update({ content: cloudState, updated_at: new Date().toISOString() })
+        .eq('id', 1);
+
+      if (error) throw error;
+      if (syncBadge) syncBadge.textContent = 'Saved to cloud';
+    } catch(e) {
+      console.warn('Cloud save failed:', e);
+      if (syncBadge) syncBadge.textContent = 'Offline (saved locally)';
+    }
+  }
 
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(stateObj));
@@ -547,6 +571,9 @@
   }
 
   async function loadStateFromCloud() {
+    let local = null;
+    try { local = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch {}
+
     try {
       const { data, error } = await db
         .from('planner_data')
@@ -557,13 +584,17 @@
       if (error) throw error;
       if (syncBadge) syncBadge.textContent = 'Synced';
       if (data && data.content && Object.keys(data.content).length > 0) {
-        return data.content;
+        return {
+          ...data.content,
+          wallpaperDataUrl: local?.wallpaperDataUrl || null,
+          wallpaperFilename: local?.wallpaperFilename || null
+        };
       }
     } catch(e) {
       console.warn('Cloud load failed, falling back to local:', e);
       if (syncBadge) syncBadge.textContent = 'Offline mode';
     }
-    try { return JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch { return null; }
+    return local;
   }
 
   // ─────────────────────────────────────────────
