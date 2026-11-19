@@ -551,24 +551,6 @@
     }
   }
 
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(stateObj));
-    } catch(e) {}
-
-    try {
-      if (syncBadge) syncBadge.textContent = 'Saving…';
-      const { error } = await db
-        .from('planner_data')
-        .update({ content: stateObj, updated_at: new Date().toISOString() })
-        .eq('id', 1);
-
-      if (error) throw error;
-      if (syncBadge) syncBadge.textContent = 'Saved to cloud';
-    } catch(e) {
-      console.warn('Cloud save failed:', e);
-      if (syncBadge) syncBadge.textContent = 'Offline (saved locally)';
-    }
-  }
 
   async function loadStateFromCloud() {
     let local = null;
