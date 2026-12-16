@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Weekly Planner v2.1</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -366,14 +366,15 @@
     .modal-confirm:hover { opacity: 0.8; }
 
     @media (max-width: 640px) {
-      header, .qotw-bar { padding-left: 20px; padding-right: 20px; }
-      .cal-strip.open .cal-strip-inner { padding-left: 20px; padding-right: 20px; }
-      main { padding: 24px 20px 60px; }
-      .roles-grid { grid-template-columns: 1fr; }
-      .cal-days { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-      .cal-event { display: none; }
-      .cal-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--cal-dot); margin: 0 auto; }
-    }
+  header, .qotw-bar { padding-left: 20px; padding-right: 20px; }
+  .cal-strip.open .cal-strip-inner { padding-left: 20px; padding-right: 20px; }
+  main { padding: 24px 20px 60px; }
+  .roles-grid { grid-template-columns: 1fr; }
+  .cal-days { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+  .cal-event { display: none; }
+  .cal-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--cal-dot); margin: 0 auto; }
+  .objective-textarea, .modal-input { font-size: 16px; }
+}
   </style>
 </head>
 <body>
