@@ -2,7 +2,7 @@
 <html lang="en" data-theme="light">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Weekly Planner v2.1</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -108,7 +108,14 @@
     html, body { height: 100%; max-width: 100%; overflow-x: hidden; font-family: 'DM Sans', sans-serif; }
     body { background: var(--bg); color: var(--text); transition: background 0.3s, color 0.3s; }
 
-    .shell { min-height: 100vh; width: 100%; display: grid; grid-template-rows: auto auto auto 1fr; }
+    .shell {
+  min-height: 100vh;
+  width: 100%;
+  max-width: 100vw;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto 1fr;
+}
 
     /* ── HEADER ── */
     header {
@@ -223,10 +230,13 @@
     }
 
     .cal-days {
-      display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: 8px;
-    }
+  display: none;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+.cal-strip.open .cal-days {
+  display: grid;
+}
 
     .cal-day {
       background: var(--cal-bg);
@@ -366,19 +376,22 @@
     .modal-confirm:hover { opacity: 0.8; }
 
     @media (max-width: 640px) {
-      header, .qotw-bar { padding-left: 16px; padding-right: 16px; }
-      .cal-strip.open .cal-strip-inner { padding-left: 16px; padding-right: 16px; }
-      .cal-header { flex-wrap: wrap; gap: 8px; }
-      .cal-auth-row { flex-wrap: wrap; }
-      main { padding: 24px 16px 60px; }
-      .roles-grid { grid-template-columns: 1fr; }
-      .cal-days { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-      .cal-event { display: none; }
-      .cal-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--cal-dot); margin: 0 auto; }
-      .objective-textarea, .modal-input, .qotw-textarea { font-size: 16px; }
-      .title { font-size: 18px; }
-      .btn-add-role { padding: 7px 12px; font-size: 11px; }
-    }
+  header, .qotw-bar { padding-left: 14px; padding-right: 14px; }
+  .cal-strip.open .cal-strip-inner { padding-left: 14px; padding-right: 14px; }
+  .cal-header { flex-wrap: wrap; gap: 8px; }
+  .cal-auth-row { flex-wrap: wrap; }
+  main { padding: 20px 14px 60px; width: 100%; }
+  .roles-grid { grid-template-columns: minmax(0, 1fr); }
+  .cal-days { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+  .cal-day { padding: 6px 2px; min-width: 0; }
+  .cal-day-label { flex-direction: column; gap: 2px; font-size: 9px; }
+  .cal-event { display: none; }
+  .cal-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--cal-dot); margin: 0 auto; }
+  .objective-textarea, .modal-input, .qotw-textarea { font-size: 16px; }
+  .title { font-size: 17px; }
+  .sync-badge { display: none; }
+  .btn-add-role { padding: 7px 12px; font-size: 11px; }
+}
   </style>
 </head>
 <body>
