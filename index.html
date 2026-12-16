@@ -380,8 +380,8 @@
       <span class="sync-badge" id="syncBadge">Syncing…</span>
     </div>
     <div class="header-right">
-      <!-- Calendar toggle -->
-      <button class="icon-btn" id="calToggleBtn" title="Google Calendar">
+      <!-- Calendar & Drive toggle -->
+      <button class="icon-btn" id="calToggleBtn" title="Google Calendar & Drive Sync">
         <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
       </button>
 
@@ -439,7 +439,7 @@
         <div class="cal-title" id="calTitle">This Week</div>
         <div class="cal-auth-row">
           <span class="cal-status" id="calStatus">Not connected</span>
-          <button class="cal-btn primary" id="calSignInBtn">Connect Google Calendar</button>
+          <button class="cal-btn primary" id="calSignInBtn">Connect Google (Cal + Doc Sync)</button>
           <button class="cal-btn danger-btn" id="calSignOutBtn" style="display:none">Disconnect</button>
           <button class="cal-btn" id="calRefreshBtn" style="display:none">↻ Refresh</button>
         </div>
@@ -478,7 +478,9 @@
   // CONFIG
   // ─────────────────────────────────────────────
   const CLIENT_ID   = '87556398231-l6uq5b7jlcpm388l5e1sc2ukoiqj2kq3.apps.googleusercontent.com';
-  const SCOPES      = 'https://www.googleapis.com/auth/calendar.readonly';
+  const SCOPES      = 'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.file';
+  const DOC_TITLE   = 'Weekly Planner Sync';
+  const DOC_ID_KEY  = 'weekly-planner-sync-doc-id';
   const NUM_COLORS  = 6;
   const STORAGE_KEY = 'weekly-planner-state';
 
@@ -509,9 +511,126 @@
   let calOpen = false;
   let accessToken = null;
   let calEvents = [];
+  let syncDocId = localStorage.getItem(DOC_ID_KEY) || null;
 
   // ─────────────────────────────────────────────
-  // PERSISTENCE (Supabase Cloud + Local Backup)
+  // GOOGLE DOC MIRRORING
+  // ─────────────────────────────────────────────
+  function formatPlannerPlainText() {
+    const now = new Date().toLocaleString();
+    let lines = [
+      `WEEKLY PLANNER SYNC`,
+      `Last Updated: ${now}`,
+      ``,
+      `QUESTION OF THE WEEK:`,
+      qotw ? qotw.trim() : `(None set)`,
+      ``,
+      `ROLES & OBJECTIVES:`
+    ];
+
+    if (roles.length === 0) {
+      lines.push(`(No roles added yet)`);
+    } else {
+      roles.forEach(role => {
+        lines.push(``);
+        lines.push(`[${role.name}]`);
+        const validObjs = (role.objectives || []).map(o => o.trim()).filter(Boolean);
+        if (validObjs.length === 0) {
+          lines.push(`  - (No objectives)`);
+        } else {
+          validObjs.forEach(obj => lines.push(`  - ${obj}`));
+        }
+      });
+    }
+    return lines.join('\n');
+  }
+
+  async function ensureSyncDoc() {
+    if (!accessToken) return null;
+
+    // 1. Verify cached doc ID still exists and isn't trashed
+    if (syncDocId) {
+      try {
+        const check = await fetch(`https://www.googleapis.com/drive/v3/files/${syncDocId}?fields=id,trashed`, {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        if (check.ok) {
+          const meta = await check.json();
+          if (!meta.trashed) return syncDocId;
+        }
+      } catch (e) {}
+      syncDocId = null;
+      localStorage.removeItem(DOC_ID_KEY);
+    }
+
+    // 2. Search Drive for an existing "Weekly Planner Sync" Google Doc
+    try {
+      const q = encodeURIComponent(`name = '${DOC_TITLE}' and mimeType = 'application/vnd.google-apps.document' and trashed = false`);
+      const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=1`, {
+        headers: { Authorization: `Bearer ${accessToken}` }
+      });
+      if (searchRes.ok) {
+        const searchData = await searchRes.json();
+        if (searchData.files && searchData.files.length > 0) {
+          syncDocId = searchData.files[0].id;
+          localStorage.setItem(DOC_ID_KEY, syncDocId);
+          return syncDocId;
+        }
+      }
+    } catch (e) {
+      console.warn('Drive search error:', e);
+    }
+
+    // 3. Create a new Google Doc if none exists
+    try {
+      const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          name: DOC_TITLE,
+          mimeType: 'application/vnd.google-apps.document'
+        })
+      });
+      if (createRes.ok) {
+        const created = await createRes.json();
+        syncDocId = created.id;
+        localStorage.setItem(DOC_ID_KEY, syncDocId);
+        return syncDocId;
+      }
+    } catch (e) {
+      console.warn('Drive create error:', e);
+    }
+
+    return null;
+  }
+
+  async function syncToGoogleDoc() {
+    if (!accessToken) return false;
+    const docId = await ensureSyncDoc();
+    if (!docId) return false;
+
+    try {
+      const textContent = formatPlannerPlainText();
+      const uploadRes = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${docId}?uploadType=media`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'text/plain; charset=UTF-8'
+        },
+        body: textContent
+      });
+      return uploadRes.ok;
+    } catch (e) {
+      console.warn('Google Doc update failed:', e);
+      return false;
+    }
+  }
+
+  // ─────────────────────────────────────────────
+  // PERSISTENCE (Supabase Cloud + Google Doc + Local Backup)
   // ─────────────────────────────────────────────
   const syncBadge = document.getElementById('syncBadge');
 
@@ -544,13 +663,19 @@
         .eq('id', 1);
 
       if (error) throw error;
-      if (syncBadge) syncBadge.textContent = 'Saved to cloud';
+
+      // Mirror to Google Doc if connected
+      if (accessToken) {
+        const docOk = await syncToGoogleDoc();
+        if (syncBadge) syncBadge.textContent = docOk ? 'Saved to cloud & Doc' : 'Saved to cloud';
+      } else {
+        if (syncBadge) syncBadge.textContent = 'Saved to cloud';
+      }
     } catch(e) {
       console.warn('Cloud save failed:', e);
       if (syncBadge) syncBadge.textContent = 'Offline (saved locally)';
     }
   }
-
 
   async function loadStateFromCloud() {
     let local = null;
@@ -755,7 +880,7 @@
 
       const data = await res.json();
       calEvents = data.items || [];
-      calStatus.textContent = `Connected · ${calEvents.length} event${calEvents.length !== 1 ? 's' : ''} this week`;
+      calStatus.textContent = `Connected · ${calEvents.length} event${calEvents.length !== 1 ? 's' : ''} this week · Doc synced`;
       renderCalendar();
     } catch(e) {
       calStatus.textContent = 'Failed to load events';
@@ -777,7 +902,7 @@
     tokenClient = google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID,
       scope: SCOPES,
-      callback: (response) => {
+      callback: async (response) => {
         if (response.error) {
           calStatus.textContent = 'Sign-in failed: ' + response.error;
           return;
@@ -786,6 +911,7 @@
         calSignInBtn.style.display  = 'none';
         calSignOutBtn.style.display = 'inline-block';
         calRefreshBtn.style.display = 'inline-block';
+        await syncToGoogleDoc();
         fetchEvents();
       }
     });
@@ -811,7 +937,10 @@
 
   calSignInBtn.addEventListener('click', handleSignIn);
   calSignOutBtn.addEventListener('click', handleSignOut);
-  calRefreshBtn.addEventListener('click', fetchEvents);
+  calRefreshBtn.addEventListener('click', async () => {
+    await syncToGoogleDoc();
+    fetchEvents();
+  });
 
   // ─────────────────────────────────────────────
   // CALENDAR TOGGLE
