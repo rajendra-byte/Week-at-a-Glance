@@ -579,9 +579,20 @@
   // ─────────────────────────────────────────────
   // SUPABASE AUTH
   // ─────────────────────────────────────────────
+  async function signInWithGoogleForSync() {
+    const { error } = await db.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: window.location.origin
+      }
+    });
+    if (error) console.error('Google sign-in failed:', error.message);
+  }
+  
   async function ensureSession() {
     const { data: { session } } = await db.auth.getSession();
-    if (session) return session;
+    return session || null; // Wait for Google sign-in instead of creating a random anonymous user
+  }
 
     const { data, error } = await db.auth.signInAnonymously();
     if (error) {
