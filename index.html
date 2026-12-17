@@ -154,7 +154,7 @@
     .btn-add-role:active { transform: translateY(0); }
     .btn-add-role svg { width: 11px; height: 11px; stroke: currentColor; stroke-width: 2.5; fill: none; }
 
-    /* ── QUESTION OF THE WEEK ── */
+    /* ── Idea of the Week ── */
     .qotw-bar {
       padding: 18px 40px 14px;
       display: flex; justify-content: center;
@@ -448,10 +448,10 @@
     </div>
   </header>
 
-  <!-- QUESTION OF THE WEEK -->
+  <!-- Idea of the Week -->
   <div class="qotw-bar">
     <div class="qotw-wrap">
-      <div class="qotw-label">Question of the Week</div>
+      <div class="qotw-label">Idea of the Week</div>
       <textarea class="qotw-textarea" id="qotwTextarea" placeholder="What is the one thing I must accomplish this week?" rows="1"></textarea>
     </div>
   </div>
@@ -546,7 +546,7 @@
       `WEEKLY PLANNER SYNC`,
       `Last Updated: ${now}`,
       ``,
-      `QUESTION OF THE WEEK:`,
+      `Idea of the Week:`,
       qotw ? qotw.trim() : `(None set)`,
       ``,
       `ROLES & OBJECTIVES:`
@@ -770,7 +770,7 @@
   }
 
   // ─────────────────────────────────────────────
-  // QUESTION OF THE WEEK
+  // Idea of the Week
   // ─────────────────────────────────────────────
   qotwTextarea.addEventListener('input', () => {
     autoResize(qotwTextarea);
