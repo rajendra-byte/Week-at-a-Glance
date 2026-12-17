@@ -619,8 +619,7 @@
         }
       });
     }
-    return lines.join('
-');
+    return lines.join('\n');
   }
 
   async function ensureSyncDoc() {
@@ -917,8 +916,7 @@
         }
         const summaryText = ev.summary || 'Untitled';
         pill.appendChild(document.createTextNode(summaryText));
-        pill.title = summaryText + (ev.start?.dateTime ? `
-${fmtTime(ev.start.dateTime)}` : '');
+        pill.title = summaryText + (ev.start?.dateTime ? `\n${fmtTime(ev.start.dateTime)}` : '');
         col.appendChild(pill);
       });
 
