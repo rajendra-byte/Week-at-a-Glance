@@ -492,11 +492,23 @@
 
 <script>
   // ─────────────────────────────────────────────
-  // SUPABASE CONFIG
+  //  CONFIG
   // ─────────────────────────────────────────────
   const SUPABASE_URL = 'https://wfrcoyilbjdyavtpwzlx.supabase.co';
   const SUPABASE_KEY = 'sb_publishable_rNfTnEodI0dJSdhVZOfKJQ_VnTHceJY';
   const db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  async function ensureSession() {
+    const { data: { session } } = await db.auth.getSession();
+    if (session) return session;
+
+    const { data, error } = await db.auth.signInAnonymously();
+    if (error) {
+      console.error('Anonymous sign-in failed:', error);
+      return null;
+    }
+    return data.session;
+  }
 
   // ─────────────────────────────────────────────
   // CONFIG
@@ -681,10 +693,19 @@
 
     try {
       if (syncBadge) syncBadge.textContent = 'Saving…';
+      const session = await ensureSession();
+      if (!session) throw new Error('No Supabase session');
+
       const { error } = await db
         .from('planner_data')
-        .update({ content: cloudState, updated_at: new Date().toISOString() })
-        .eq('id', 1);
+        .upsert(
+          {
+            user_id: session.user.id,
+            content: cloudState,
+            updated_at: new Date().toISOString()
+          },
+          { onConflict: 'user_id' }
+        );
 
       if (error) throw error;
 
@@ -706,11 +727,14 @@
     try { local = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch {}
 
     try {
+      const session = await ensureSession();
+      if (!session) throw new Error('No Supabase session');
+
       const { data, error } = await db
         .from('planner_data')
         .select('content')
-        .eq('id', 1)
-        .single();
+        .eq('user_id', session.user.id)
+        .maybeSingle();
 
       if (error) throw error;
       if (syncBadge) syncBadge.textContent = 'Synced';
