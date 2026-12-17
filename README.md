@@ -2,7 +2,7 @@
 
 A responsive, cross-device task management web application designed to streamline weekly planning by combining fast local state with cloud persistence and Google Calendar integration.
 
-**Live Demo:**
+Live demo is private to protect personal data; clone and add your own Supabase/Google credentials to run.
 
 ## Key Features
 
@@ -33,3 +33,8 @@ A responsive, cross-device task management web application designed to streamlin
    ```bash
    git clone <your-repo-url>
    cd <your-repo-folder>
+   
+2. **Configure environment / API credentials**
+   - Create your own Google OAuth 2.0 Client ID and enable the Google Calendar API.
+   - Add your Supabase project URL and `anon` public key (with Row Level Security enabled).
+   - Replace the placeholder values in your local config / Vercel environment variables.
