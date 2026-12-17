@@ -2,7 +2,7 @@
 
 A responsive, cross-device task management web application designed to streamline weekly planning by combining fast local state with cloud persistence and Google Calendar integration.
 
-Live demo is private to protect personal data; clone and add your own Supabase/Google credentials to run.
+**Live Demo:** [week-at-a-glance-kappa.vercel.app](https://week-at-a-glance-kappa.vercel.app)
 
 ## Key Features
 
