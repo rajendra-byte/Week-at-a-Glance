@@ -228,12 +228,26 @@
     .cal-sheet-header {
       padding: 6px 22px 12px;
       display: flex; align-items: center; justify-content: space-between;
-      gap: 10px; flex-wrap: wrap;
+      gap: 10px;
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
+      touch-action: none;
     }
-    .cal-nav-group { display: flex; align-items: center; gap: 8px; }
+    .cal-nav-group { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .cal-title { font-family: 'Special Elite', cursive; font-size: 16px; color: var(--text); letter-spacing: 0.01em; min-width: 145px; text-align: center; }
+    .cal-close-btn {
+      width: 32px; height: 32px; border-radius: 50%;
+      padding: 0; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 18px; line-height: 1; flex-shrink: 0;
+    }
+    .cal-sheet-footer {
+      padding: 10px 22px calc(10px + env(safe-area-inset-bottom, 0px));
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; flex-wrap: wrap;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
     .cal-auth-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .cal-status { font-size: 11px; color: var(--text-muted); font-style: italic; }
 
@@ -618,8 +632,13 @@
       .btn-add-role, .cal-btn { padding: 6px 11px; font-size: 11px; }
       /* Mobile Calendar Bottom Sheet: single-day swipe view */
       .cal-sheet { width: 100vw; height: 88vh; border-radius: 22px 22px 0 0; }
-      .cal-sheet-header { padding: 6px 14px 10px; }
-      .cal-title { font-size: 14px; min-width: auto; }
+      .cal-sheet-header { padding: 6px 14px 10px; gap: 6px; }
+      .cal-nav-group { gap: 5px; flex: 1; }
+      .cal-title { font-size: 14px; min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .cal-close-btn { width: 32px; height: 32px; padding: 0; font-size: 18px; }
+      .cal-sheet-footer { padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px)); justify-content: center; }
+      .cal-auth-row { justify-content: center; }
+      .cal-status { width: 100%; text-align: center; margin-bottom: 2px; }
       .cal-col-headers { display: none; }
       .cal-mobile-strip { display: grid; }
       .cal-allday-bar { grid-template-columns: 48px minmax(0, 1fr); padding: 6px 10px 6px 4px; }
@@ -675,27 +694,29 @@
   <div class="cal-grab-area" id="calGrabArea" title="Drag down to close">
     <div class="cal-grab-handle"></div>
   </div>
-  <div class="cal-sheet-header">
+  <div class="cal-sheet-header" id="calSheetHeader">
     <div class="cal-nav-group">
       <button class="cal-btn" id="calPrevBtn" aria-label="Previous week">‹</button>
       <div class="cal-title" id="calTitle">This Week</div>
       <button class="cal-btn" id="calNextBtn" aria-label="Next week">›</button>
       <button class="cal-btn" id="calTodayBtn">Today</button>
     </div>
-    <div class="cal-auth-row">
-      <span class="cal-status" id="calStatus">Not connected</span>
-      <button class="cal-btn" id="cloudSignInBtn" style="display:none" title="Sign in with Google to save and sync your roles, objectives, and settings across devices">Sign in: Planner Sync</button>
-      <button class="cal-btn primary" id="calSignInBtn" title="Connect Google Calendar to view events and Google Drive to mirror your planner to a Google Doc">Connect Cal &amp; Doc</button>
-      <button class="cal-btn" id="calRefreshBtn" style="display:none">↻ Refresh</button>
-      <button class="cal-btn danger-btn" id="calSignOutBtn" style="display:none">Disconnect</button>
-      <button class="cal-btn" id="calCloseBtn" aria-label="Close calendar">&times;</button>
-    </div>
+    <button class="cal-btn cal-close-btn" id="calCloseBtn" aria-label="Close calendar">&times;</button>
   </div>
   <div class="cal-mobile-strip" id="calMobileStrip"></div>
   <div class="cal-col-headers" id="calColHeaders"></div>
   <div class="cal-allday-bar" id="calAlldayBar"></div>
   <div class="cal-grid-scroll" id="calGridScroll">
     <div class="cal-grid-inner" id="calGridInner"></div>
+  </div>
+  <div class="cal-sheet-footer">
+    <span class="cal-status" id="calStatus">Not connected</span>
+    <div class="cal-auth-row">
+      <button class="cal-btn" id="cloudSignInBtn" style="display:none" title="Sign in with Google to save and sync your roles, objectives, and settings across devices">Sign in: Planner Sync</button>
+      <button class="cal-btn primary" id="calSignInBtn" title="Connect Google Calendar to view events and Google Drive to mirror your planner to a Google Doc">Connect Cal &amp; Doc</button>
+      <button class="cal-btn" id="calRefreshBtn" style="display:none">↻ Refresh</button>
+      <button class="cal-btn danger-btn" id="calSignOutBtn" style="display:none">Disconnect</button>
+    </div>
   </div>
 </aside>
 
@@ -797,6 +818,7 @@
   const calBackdrop        = document.getElementById('calBackdrop');
   const calSheet           = document.getElementById('calSheet');
   const calGrabArea        = document.getElementById('calGrabArea');
+  const calSheetHeader     = document.getElementById('calSheetHeader');
   const calPrevBtn         = document.getElementById('calPrevBtn');
   const calNextBtn         = document.getElementById('calNextBtn');
   const calTodayBtn        = document.getElementById('calTodayBtn');
@@ -1309,6 +1331,10 @@
 
   function openCalSheet() {
     calOpen = true;
+    calSheet.classList.remove('dragging-sheet');
+    calSheet.style.transform = '';
+    calBackdrop.style.transition = '';
+    calBackdrop.style.opacity = '';
     calSheet.classList.add('open');
     calBackdrop.classList.add('open');
     calToggleBtn.classList.add('active');
@@ -1318,6 +1344,10 @@
   }
   function closeCalSheet() {
     calOpen = false;
+    calSheet.classList.remove('dragging-sheet');
+    calSheet.style.transform = '';
+    calBackdrop.style.transition = '';
+    calBackdrop.style.opacity = '';
     calSheet.classList.remove('open');
     calBackdrop.classList.remove('open');
     calToggleBtn.classList.remove('active');
@@ -1325,6 +1355,76 @@
     clearInterval(calNowTimer);
     calNowTimer = null;
   }
+
+  // Drag-down-to-close on grab handle and empty header space
+  let sheetDragStartY = 0;
+  let sheetDragDeltaY = 0;
+  let sheetDragStartTime = 0;
+  let sheetDragging = false;
+
+  function onSheetDragStart(clientY, target) {
+    if (!calOpen) return false;
+    if (target && target.closest('button, a, input, textarea')) return false;
+    sheetDragging = true;
+    sheetDragStartY = clientY;
+    sheetDragDeltaY = 0;
+    sheetDragStartTime = Date.now();
+    calSheet.classList.add('dragging-sheet');
+    calBackdrop.style.transition = 'none';
+    return true;
+  }
+
+  function onSheetDragMove(clientY) {
+    if (!sheetDragging) return;
+    const dy = Math.max(0, clientY - sheetDragStartY);
+    sheetDragDeltaY = dy;
+    calSheet.style.transform = `translate(-50%, ${dy}px)`;
+    const progress = Math.min(1, dy / 340);
+    calBackdrop.style.opacity = String(1 - progress * 0.85);
+  }
+
+  function onSheetDragEnd() {
+    if (!sheetDragging) return;
+    sheetDragging = false;
+    calSheet.classList.remove('dragging-sheet');
+    calBackdrop.style.transition = '';
+    const elapsed = Math.max(1, Date.now() - sheetDragStartTime);
+    const velocity = sheetDragDeltaY / elapsed; // px/ms
+    if (sheetDragDeltaY > 110 || (sheetDragDeltaY > 40 && velocity > 0.55)) {
+      closeCalSheet();
+    } else {
+      calSheet.style.transform = '';
+      calBackdrop.style.opacity = '';
+    }
+    sheetDragDeltaY = 0;
+  }
+
+  [calGrabArea, calSheetHeader].forEach(handle => {
+    handle.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1) return;
+      onSheetDragStart(e.touches[0].clientY, e.target);
+    }, { passive: true });
+    handle.addEventListener('touchmove', e => {
+      if (!sheetDragging || e.touches.length !== 1) return;
+      e.preventDefault();
+      onSheetDragMove(e.touches[0].clientY);
+    }, { passive: false });
+    handle.addEventListener('touchend', onSheetDragEnd);
+    handle.addEventListener('touchcancel', onSheetDragEnd);
+
+    handle.addEventListener('mousedown', e => {
+      if (e.button !== 0) return;
+      if (!onSheetDragStart(e.clientY, e.target)) return;
+      const moveHandler = ev => onSheetDragMove(ev.clientY);
+      const upHandler = () => {
+        onSheetDragEnd();
+        document.removeEventListener('mousemove', moveHandler);
+        document.removeEventListener('mouseup', upHandler);
+      };
+      document.addEventListener('mousemove', moveHandler);
+      document.addEventListener('mouseup', upHandler);
+    });
+  });
 
   calToggleBtn.addEventListener('click', () => (calOpen ? closeCalSheet() : openCalSheet()));
   calBackdrop.addEventListener('click', closeCalSheet);
