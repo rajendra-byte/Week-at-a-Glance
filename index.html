@@ -337,6 +337,16 @@
       position: relative;
       padding: 0 14px 24px 6px;
     }
+    @keyframes calSlideFromRight {
+      from { transform: translateX(36px); opacity: 0.45; }
+      to   { transform: translateX(0); opacity: 1; }
+    }
+    @keyframes calSlideFromLeft {
+      from { transform: translateX(-36px); opacity: 0.45; }
+      to   { transform: translateX(0); opacity: 1; }
+    }
+    .cal-grid-inner.slide-from-right { animation: calSlideFromRight 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+    .cal-grid-inner.slide-from-left  { animation: calSlideFromLeft 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
     .cal-time-col { position: relative; }
     .cal-hour-label {
       height: 56px;
@@ -727,7 +737,22 @@
   const NUM_COLORS   = 6;
   const STORAGE_KEY  = 'weekly-planner-state';
 
-  const db = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+  function safeStorageGet(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+  function safeStorageSet(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) {}
+  }
+  function safeStorageRemove(key) {
+    try { localStorage.removeItem(key); } catch (e) {}
+  }
+
+  let db = null;
+  try {
+    db = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+  } catch (e) {
+    db = null;
+  }
 
   const DAY_NAMES   = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
   const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -750,7 +775,7 @@
   let resizeTimer = null;
   let accessToken = null;
   let calEvents = [];
-  let syncDocId = localStorage.getItem(DOC_ID_KEY) || null;
+  let syncDocId = safeStorageGet(DOC_ID_KEY);
   let tokenClient = null;
   let toastTimer = null;
 
@@ -889,7 +914,7 @@
         }
       } catch (e) {}
       syncDocId = null;
-      localStorage.removeItem(DOC_ID_KEY);
+      safeStorageRemove(DOC_ID_KEY);
     }
     try {
       const q = encodeURIComponent(`name = '${DOC_TITLE}' and mimeType = 'application/vnd.google-apps.document' and trashed = false`);
@@ -900,7 +925,7 @@
         const searchData = await searchRes.json();
         if (searchData.files && searchData.files.length > 0) {
           syncDocId = searchData.files[0].id;
-          localStorage.setItem(DOC_ID_KEY, syncDocId);
+          safeStorageSet(DOC_ID_KEY, syncDocId);
           return syncDocId;
         }
       }
@@ -914,7 +939,7 @@
       if (createRes.ok) {
         const created = await createRes.json();
         syncDocId = created.id;
-        localStorage.setItem(DOC_ID_KEY, syncDocId);
+        safeStorageSet(DOC_ID_KEY, syncDocId);
         return syncDocId;
       }
     } catch (e) {}
@@ -957,7 +982,7 @@
     isSaving = true;
 
     const localState = { roles, qotw, theme: currentTheme, bgIdx: currentBgIdx };
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(localState)); } catch (e) {}
+    safeStorageSet(STORAGE_KEY, JSON.stringify(localState));
 
     try {
       setSyncStatus('Saving…');
@@ -983,7 +1008,7 @@
 
   async function loadStateFromCloud() {
     let local = null;
-    try { local = JSON.parse(localStorage.getItem(STORAGE_KEY)); } catch {}
+    try { local = JSON.parse(safeStorageGet(STORAGE_KEY)); } catch {}
     try {
       const session = await ensureSession();
       if (!session) throw new Error('No Supabase session');
@@ -1137,7 +1162,7 @@
     calGridScroll.scrollTop = Math.max(0, targetY);
   }
 
-  function renderCalendar(shouldScroll = false) {
+  function renderCalendar(shouldScroll = false, slideDir = null) {
     hideCalPopover();
     const { sunday, saturday } = getWeekBounds(calWeekOffset);
     const today = new Date();
@@ -1160,8 +1185,9 @@
       pill.className = 'cal-day-pill' + (isSameDay(day, today) ? ' is-today' : '') + (i === calSelectedDayIdx ? ' active' : '') + (hasEv ? ' has-events' : '');
       pill.innerHTML = `<span>${DAY_NAMES[i][0]}</span><span class="pill-num">${day.getDate()}</span><span class="pill-dot"></span>`;
       pill.addEventListener('click', () => {
+        const dir = i > calSelectedDayIdx ? 'right' : i < calSelectedDayIdx ? 'left' : null;
         calSelectedDayIdx = i;
-        renderCalendar(false);
+        renderCalendar(false, dir);
       });
       calMobileStrip.appendChild(pill);
     }
@@ -1256,6 +1282,13 @@
       });
       calGridInner.appendChild(col);
     });
+    calGridInner.style.transition = '';
+    calGridInner.style.transform = '';
+    calGridInner.classList.remove('slide-from-right', 'slide-from-left');
+    if (slideDir === 'right' || slideDir === 'left') {
+      void calGridInner.offsetWidth;
+      calGridInner.classList.add(slideDir === 'right' ? 'slide-from-right' : 'slide-from-left');
+    }
     if (shouldScroll) requestAnimationFrame(scrollCalToNow);
   }
 
@@ -1298,6 +1331,12 @@
   calCloseBtn.addEventListener('click', closeCalSheet);
   calPrevBtn.addEventListener('click', () => { calWeekOffset--; if (accessToken) fetchEvents(); else renderCalendar(false); });
   calNextBtn.addEventListener('click', () => { calWeekOffset++; if (accessToken) fetchEvents(); else renderCalendar(false); });
+  calTodayBtn.addEventListener('click', () => {
+    calWeekOffset = 0;
+    calSelectedDayIdx = new Date().getDay();
+    if (accessToken) fetchEvents(true);
+    else renderCalendar(true);
+  });
   window.addEventListener('resize', () => {
     if (!calOpen) return;
     clearTimeout(resizeTimer);
@@ -1305,14 +1344,25 @@
   });
   calGridScroll.addEventListener('click', hideCalPopover);
 
-  // Mobile swipe left/right inside grid to switch days
-  let cgStartX = 0, cgStartY = 0, cgAxis = null;
+  // Mobile swipe left/right inside grid to switch days with live drag + slide animation
+  let cgStartX = 0, cgStartY = 0, cgAxis = null, cgDeltaX = 0;
+  function resetCalSwipe() {
+    cgAxis = null;
+    cgDeltaX = 0;
+    calGridInner.style.transition = 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
+    calGridInner.style.transform = '';
+    setTimeout(() => { calGridInner.style.transition = ''; }, 220);
+  }
+
   calGridScroll.addEventListener('touchstart', e => {
     if (!isMobileCal() || e.touches.length !== 1) return;
     cgStartX = e.touches[0].clientX;
     cgStartY = e.touches[0].clientY;
     cgAxis = null;
+    cgDeltaX = 0;
+    calGridInner.style.transition = 'none';
   }, { passive: true });
+
   calGridScroll.addEventListener('touchmove', e => {
     if (!isMobileCal() || e.touches.length !== 1) return;
     const dx = e.touches[0].clientX - cgStartX;
@@ -1321,35 +1371,47 @@
       if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
       cgAxis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
     }
-    if (cgAxis === 'x') e.preventDefault();
-  }, { passive: false });
-  calGridScroll.addEventListener('touchend', e => {
-    if (!isMobileCal() || cgAxis !== 'x') return;
-    const dx = e.changedTouches[0].clientX - cgStartX;
-    if (dx <= -48) {
-      if (calSelectedDayIdx < 6) { calSelectedDayIdx++; renderCalendar(false); }
-      else { calSelectedDayIdx = 0; calWeekOffset++; if (accessToken) fetchEvents(); else renderCalendar(false); }
-    } else if (dx >= 48) {
-      if (calSelectedDayIdx > 0) { calSelectedDayIdx--; renderCalendar(false); }
-      else { calSelectedDayIdx = 6; calWeekOffset--; if (accessToken) fetchEvents(); else renderCalendar(false); }
+    if (cgAxis === 'x') {
+      e.preventDefault();
+      cgDeltaX = dx;
+      calGridInner.style.transform = `translateX(${dx * 0.65}px)`;
     }
+  }, { passive: false });
+
+  calGridScroll.addEventListener('touchend', () => {
+    if (!isMobileCal()) { cgAxis = null; return; }
+    const axis = cgAxis;
+    const dx = cgDeltaX;
     cgAxis = null;
+    cgDeltaX = 0;
+    if (axis !== 'x') { calGridInner.style.transition = ''; return; }
+
+    if (dx <= -48) {
+      if (calSelectedDayIdx < 6) {
+        calSelectedDayIdx++;
+        renderCalendar(false, 'right');
+      } else {
+        calSelectedDayIdx = 0;
+        calWeekOffset++;
+        if (accessToken) fetchEvents(false); else renderCalendar(false, 'right');
+      }
+    } else if (dx >= 48) {
+      if (calSelectedDayIdx > 0) {
+        calSelectedDayIdx--;
+        renderCalendar(false, 'left');
+      } else {
+        calSelectedDayIdx = 6;
+        calWeekOffset--;
+        if (accessToken) fetchEvents(false); else renderCalendar(false, 'left');
+      }
+    } else {
+      resetCalSwipe();
+    }
   });
 
-  // Drag handle down to dismiss sheet
-  let shStartY = 0, shDeltaY = 0;
-  calGrabArea.addEventListener('touchstart', e => {
-    shStartY = e.touches[0].clientY; shDeltaY = 0;
-    calSheet.classList.add('dragging-sheet');
-  }, { passive: true });
-  calGrabArea.addEventListener('touchmove', e => {
-    shDeltaY = Math.max(0, e.touches[0].clientY - shStartY);
-    calSheet.style.transform = `translate(-50%, ${shDeltaY}px)`;
-  }, { passive: true });
-  calGrabArea.addEventListener('touchend', () => {
-    calSheet.classList.remove('dragging-sheet');
-    calSheet.style.transform = '';
-    if (shDeltaY > 90) closeCalSheet();
+  calGridScroll.addEventListener('touchcancel', () => {
+    if (!isMobileCal()) { cgAxis = null; return; }
+    resetCalSwipe();
   });
 
   async function fetchEvents(shouldScroll = false) {
