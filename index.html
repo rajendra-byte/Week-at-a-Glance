@@ -1938,7 +1938,7 @@
       }
     });
   }
-  function handleSignIn() { if (!tokenClient) return; tokenClient.requestAccessToken({ prompt: 'consent' }); }
+  function handleSignIn() { if (!tokenClient) return; tokenClient.requestAccessToken({ prompt: '' }); }
   function handleSignOut() {
     if (accessToken) google.accounts.oauth2.revoke(accessToken, () => {});
     accessToken = null; calEvents = []; calStatus.textContent = 'Not connected';
