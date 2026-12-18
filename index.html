@@ -118,7 +118,161 @@
       display: grid;
       grid-template-columns: minmax(0, 1fr);
       grid-template-rows: auto auto 1fr;
+      position: relative;
+      z-index: 1;
     }
+
+    /* ── WALLPAPER LAYER & THEME-AWARE TINT ── */
+    .bg-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+    .bg-layer.active { opacity: 1; }
+    .bg-scrim {
+      position: absolute;
+      inset: 0;
+      transition: background 0.3s ease;
+    }
+    [data-theme="light"] .bg-scrim { background: rgba(234, 247, 241, 0.42); }
+    [data-theme="dark"]  .bg-scrim { background: rgba(9, 20, 19, 0.62); }
+
+    /* ── FLOATING BACKGROUND PICKER (OPTION B) ── */
+    .bg-fab-wrap {
+      position: fixed;
+      right: 20px;
+      bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+      z-index: 90;
+    }
+    .bg-fab {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 2px solid var(--border);
+      background: var(--surface);
+      box-shadow: var(--shadow-hover);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0;
+      overflow: hidden;
+      transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+    .bg-fab:hover { transform: scale(1.07); border-color: var(--accent); }
+    .bg-fab:active { transform: scale(0.97); }
+    .bg-fab-swatch {
+      width: 100%;
+      height: 100%;
+      border-radius: 50%;
+      background-size: cover;
+      background-position: center;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+    }
+    .bg-fab-swatch svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+
+    .bg-picker-popover {
+      position: absolute;
+      right: 0;
+      bottom: calc(100% + 12px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px 16px 12px;
+      display: none;
+      z-index: 95;
+      box-shadow: var(--menu-shadow);
+      min-width: 224px;
+      animation: modalIn 0.16s ease;
+    }
+    .bg-picker-popover.open { display: block; }
+    .picker-label {
+      font-size: 10px;
+      font-weight: 500;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+    .bg-swatches {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+    .bg-swatch {
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 999px;
+      border: 2px solid transparent;
+      cursor: pointer;
+      transition: transform 0.12s, border-color 0.12s;
+      position: relative;
+    }
+    .bg-swatch:hover { transform: scale(1.12); }
+    .bg-swatch.active { border-color: var(--accent); }
+    .bg-swatch.active::after {
+      content: '';
+      position: absolute;
+      inset: 3px;
+      border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.45);
+    }
+    .picker-divider { height: 1px; background: var(--border); margin: 0 -16px 12px; }
+    .wallpaper-row { display: flex; align-items: center; gap: 10px; }
+    .wallpaper-thumb {
+      width: 44px; height: 28px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      flex-shrink: 0;
+      overflow: hidden;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--text-light); font-size: 15px;
+      cursor: pointer; position: relative;
+      transition: border-color 0.15s;
+    }
+    .wallpaper-thumb:hover { border-color: var(--text-muted); }
+    .wallpaper-thumb.has-image { border-color: var(--accent); }
+    .wallpaper-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 5px; }
+    .wallpaper-info { flex: 1; min-width: 0; }
+    .wallpaper-name { font-size: 12px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 108px; }
+    .wallpaper-hint { font-size: 10px; color: var(--text-muted); margin-top: 1px; }
+    .wallpaper-actions { display: flex; gap: 4px; align-items: center; }
+    .wallpaper-upload-btn {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-family: 'DM Sans', sans-serif;
+      font-size: 11px; font-weight: 500;
+      color: var(--text-muted);
+      cursor: pointer; white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .wallpaper-upload-btn:hover { background: var(--border); color: var(--text); }
+    .wallpaper-clear-btn {
+      width: 22px; height: 22px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 14px; line-height: 1;
+      cursor: pointer;
+      display: none; align-items: center; justify-content: center;
+      transition: all 0.15s;
+    }
+    .wallpaper-clear-btn.visible { display: flex; }
+    .wallpaper-clear-btn:hover { background: var(--danger-hover-bg); color: var(--danger); border-color: var(--danger); }
 
     /* ── HEADER ── */
     header {
@@ -659,6 +813,9 @@
   </style>
 </head>
 <body>
+<div class="bg-layer" id="bgLayer" aria-hidden="true">
+  <div class="bg-scrim"></div>
+</div>
 <div class="shell">
 
   <!-- HEADER (simplified: Dark/Light, + Add Role, Calendar) -->
@@ -686,6 +843,34 @@
   <main id="mainEl">
     <div class="roles-grid" id="rolesContainer"></div>
   </main>
+</div>
+
+<!-- FLOATING BACKGROUND PICKER (OPTION B) -->
+<div class="bg-fab-wrap" id="bgFabWrap">
+  <div class="bg-picker-popover" id="bgPickerPopover">
+    <div class="picker-label">Background</div>
+    <div class="bg-swatches" id="bgSwatches"></div>
+    <div class="picker-divider"></div>
+    <div class="wallpaper-row">
+      <div class="wallpaper-thumb" id="wallpaperThumb" title="Click to upload wallpaper">
+        <span id="wallpaperThumbIcon">&#128247;</span>
+      </div>
+      <div class="wallpaper-info">
+        <div class="wallpaper-name" id="wallpaperName">No wallpaper</div>
+        <div class="wallpaper-hint">Auto-resized to fit</div>
+      </div>
+      <div class="wallpaper-actions">
+        <button class="wallpaper-upload-btn" id="wallpaperUploadBtn" type="button">Upload</button>
+        <button class="wallpaper-clear-btn" id="wallpaperClearBtn" type="button" aria-label="Clear wallpaper">&times;</button>
+      </div>
+    </div>
+    <input type="file" id="wallpaperInput" accept="image/*" style="display:none" />
+  </div>
+  <button class="bg-fab" id="bgFabBtn" type="button" title="Change background" aria-label="Change background">
+    <div class="bg-fab-swatch" id="bgFabSwatch">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18" stroke-width="1.4"/></svg>
+    </div>
+  </button>
 </div>
 
 <!-- CALENDAR BOTTOM SHEET -->
@@ -749,15 +934,30 @@
   // ─────────────────────────────────────────────
   // CONFIG
   // ─────────────────────────────────────────────
-  const SUPABASE_URL = 'https://wfrcoyilbjdyavtpwzlx.supabase.co';
-  const SUPABASE_KEY = 'sb_publishable_rNfTnEodI0dJSdhVZOfKJQ_VnTHceJY';
-  const CLIENT_ID    = '87556398231-l6uq5b7jlcpm388l5e1sc2ukoiqj2kq3.apps.googleusercontent.com';
-  const SCOPES       = 'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.file';
-  const DOC_TITLE    = 'Weekly Planner Sync';
-  const DOC_ID_KEY   = 'weekly-planner-sync-doc-id';
-  const NUM_COLORS   = 6;
-  const STORAGE_KEY  = 'weekly-planner-state';
+  const SUPABASE_URL  = 'https://wfrcoyilbjdyavtpwzlx.supabase.co';
+  const SUPABASE_KEY  = 'sb_publishable_rNfTnEodI0dJSdhVZOfKJQ_VnTHceJY';
+  const CLIENT_ID     = '87556398231-l6uq5b7jlcpm388l5e1sc2ukoiqj2kq3.apps.googleusercontent.com';
+  const SCOPES        = 'https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/drive.file';
+  const DOC_TITLE     = 'Weekly Planner Sync';
+  const DOC_ID_KEY    = 'weekly-planner-sync-doc-id';
+  const NUM_COLORS    = 6;
+  const STORAGE_KEY   = 'weekly-planner-state';
+  const WALLPAPER_KEY = 'weekly-planner-wallpaper';
 
+  const BG_OPTIONS = [
+    { label: 'Mint',    light: '#eaf7f1', dark: '#091413' },
+    { label: 'Foam',    light: '#f0faf6', dark: '#0b1510' },
+    { label: 'Sage',    light: '#e4f5ed', dark: '#0d1a14' },
+    { label: 'Teal',    light: '#e0f4ef', dark: '#091211' },
+    { label: 'Chalk',   light: '#f4fcf8', dark: '#111c1a' },
+    { label: 'Forest',  light: '#dbf2e7', dark: '#091210' },
+    { label: 'Seafoam', light: '#e8f9f2', dark: '#0a1512' },
+    { label: 'Pale',    light: '#f7fdfb', dark: '#0c1917' },
+    { label: 'Deep',    light: '#d4eee2', dark: '#060e0d' },
+    { label: 'Mist',    light: '#edf8f3', dark: '#0e1a17' },
+  ];
+
+  // Safe localStorage wrappers to prevent SecurityErrors inside sandboxed iframes
   function safeStorageGet(key) {
     try { return localStorage.getItem(key); } catch (e) { return null; }
   }
@@ -785,6 +985,8 @@
   let qotw = '';
   let currentTheme = 'light';
   let currentBgIdx = 0;
+  let wallpaperDataUrl = null;
+  let wallpaperFilename = null;
   let pendingResolve = null;
   let saveTimer = null;
   let isSaving = false;
@@ -813,6 +1015,18 @@
   const themeToggle        = document.getElementById('themeToggle');
   const qotwTextarea       = document.getElementById('qotwTextarea');
   const toastEl            = document.getElementById('toast');
+  const bgLayer            = document.getElementById('bgLayer');
+  const bgFabWrap          = document.getElementById('bgFabWrap');
+  const bgFabBtn           = document.getElementById('bgFabBtn');
+  const bgFabSwatch        = document.getElementById('bgFabSwatch');
+  const bgPickerPopover    = document.getElementById('bgPickerPopover');
+  const bgSwatchesEl       = document.getElementById('bgSwatches');
+  const wallpaperInput     = document.getElementById('wallpaperInput');
+  const wallpaperUploadBtn = document.getElementById('wallpaperUploadBtn');
+  const wallpaperClearBtn  = document.getElementById('wallpaperClearBtn');
+  const wallpaperThumb     = document.getElementById('wallpaperThumb');
+  const wallpaperThumbIcon = document.getElementById('wallpaperThumbIcon');
+  const wallpaperNameEl    = document.getElementById('wallpaperName');
 
   const calToggleBtn       = document.getElementById('calToggleBtn');
   const calBackdrop        = document.getElementById('calBackdrop');
@@ -849,7 +1063,191 @@
   }
 
   // ─────────────────────────────────────────────
-  // OBJECTIVE NORMALIZATION
+  // THEME & PERSONAL BACKGROUND
+  // ─────────────────────────────────────────────
+  function updateBgFabPreview() {
+    if (wallpaperDataUrl) {
+      bgFabSwatch.style.backgroundImage = `url(${wallpaperDataUrl})`;
+      bgFabSwatch.style.backgroundColor = '';
+      bgFabSwatch.innerHTML = '';
+    } else {
+      const opt = BG_OPTIONS[currentBgIdx] || BG_OPTIONS[0];
+      bgFabSwatch.style.backgroundImage = '';
+      bgFabSwatch.style.backgroundColor = currentTheme === 'dark' ? opt.dark : opt.light;
+      bgFabSwatch.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18" stroke-width="1.4"/></svg>';
+    }
+  }
+
+  function applyTheme(theme, save = true) {
+    currentTheme = theme;
+    document.documentElement.setAttribute('data-theme', theme);
+    themeToggle.textContent = theme === 'dark' ? 'Light' : 'Dark';
+    if (!wallpaperDataUrl) applyBackground(currentBgIdx, false);
+    updateBgFabPreview();
+    if (save) saveNow();
+  }
+  themeToggle.addEventListener('click', () => applyTheme(currentTheme === 'light' ? 'dark' : 'light'));
+
+  function saveLocalWallpaper() {
+    try {
+      if (wallpaperDataUrl) {
+        localStorage.setItem(WALLPAPER_KEY, JSON.stringify({ dataUrl: wallpaperDataUrl, filename: wallpaperFilename || 'wallpaper' }));
+      } else {
+        localStorage.removeItem(WALLPAPER_KEY);
+      }
+      return true;
+    } catch (e) {
+      showToast('Wallpaper too large to save locally');
+      return false;
+    }
+  }
+
+  function clearWallpaperUI() {
+    const img = wallpaperThumb.querySelector('img');
+    if (img) img.remove();
+    wallpaperThumbIcon.style.display = 'block';
+    wallpaperThumb.classList.remove('has-image');
+    wallpaperNameEl.textContent = 'No wallpaper';
+    wallpaperClearBtn.classList.remove('visible');
+    wallpaperInput.value = '';
+  }
+
+  function setWallpaperUI(dataUrl, filename) {
+    const existing = wallpaperThumb.querySelector('img');
+    if (existing) existing.remove();
+    const img = document.createElement('img');
+    img.src = dataUrl;
+    wallpaperThumb.appendChild(img);
+    wallpaperThumbIcon.style.display = 'none';
+    wallpaperThumb.classList.add('has-image');
+    wallpaperNameEl.textContent = filename.length > 18 ? filename.slice(0, 15) + '…' : filename;
+    wallpaperClearBtn.classList.add('visible');
+  }
+
+  function applyBackground(idx, save = true) {
+    currentBgIdx = typeof idx === 'number' && BG_OPTIONS[idx] ? idx : 0;
+    wallpaperDataUrl = null;
+    wallpaperFilename = null;
+    clearWallpaperUI();
+    bgLayer.classList.remove('active');
+    bgLayer.style.backgroundImage = '';
+
+    const opt = BG_OPTIONS[currentBgIdx];
+    const color = currentTheme === 'dark' ? opt.dark : opt.light;
+    document.body.style.backgroundColor = color;
+    document.querySelectorAll('.bg-swatch').forEach((s, i) => s.classList.toggle('active', i === currentBgIdx));
+    updateBgFabPreview();
+    if (save) {
+      saveLocalWallpaper();
+      saveNow();
+    }
+  }
+
+  function applyWallpaper(dataUrl, filename = 'wallpaper', save = true) {
+    wallpaperDataUrl = dataUrl;
+    wallpaperFilename = filename;
+    bgLayer.style.backgroundImage = `url(${dataUrl})`;
+    bgLayer.classList.add('active');
+    document.querySelectorAll('.bg-swatch').forEach(s => s.classList.remove('active'));
+    setWallpaperUI(dataUrl, filename);
+    updateBgFabPreview();
+    if (save) {
+      if (saveLocalWallpaper()) showToast('Wallpaper saved locally');
+    }
+  }
+
+  // Compress uploaded images to a max width so they fit reliably inside localStorage
+  function compressWallpaperImage(file, maxWidth = 1600, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Read failed'));
+      reader.onload = ev => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('Image decode failed'));
+        img.onload = () => {
+          const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+          const w = Math.max(1, Math.round(img.width * scale));
+          const h = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', quality));
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function buildSwatches() {
+    bgSwatchesEl.innerHTML = '';
+    BG_OPTIONS.forEach((opt, i) => {
+      const s = document.createElement('button');
+      s.type = 'button';
+      s.className = 'bg-swatch';
+      s.title = opt.label;
+      s.style.background = opt.light;
+      s.addEventListener('click', e => {
+        e.stopPropagation();
+        applyBackground(i, true);
+      });
+      bgSwatchesEl.appendChild(s);
+    });
+  }
+
+  bgFabBtn.addEventListener('click', e => {
+    e.stopPropagation();
+    const isOpen = bgPickerPopover.classList.contains('open');
+    closeAllMenus();
+    closeAllSwipeMenus();
+    bgPickerPopover.classList.toggle('open', !isOpen);
+  });
+  bgPickerPopover.addEventListener('click', e => e.stopPropagation());
+  wallpaperUploadBtn.addEventListener('click', e => { e.stopPropagation(); wallpaperInput.click(); });
+  wallpaperThumb.addEventListener('click', e => { e.stopPropagation(); wallpaperInput.click(); });
+  wallpaperClearBtn.addEventListener('click', e => { e.stopPropagation(); applyBackground(currentBgIdx, true); });
+  wallpaperInput.addEventListener('change', async () => {
+    const file = wallpaperInput.files[0];
+    if (!file) return;
+    try {
+      const compressed = await compressWallpaperImage(file, 1600, 0.82);
+      applyWallpaper(compressed, file.name, true);
+    } catch (e) {
+      showToast('Could not load that image');
+    }
+  });
+
+  // ─────────────────────────────────────────────
+  // UTILS
+  // ─────────────────────────────────────────────
+  function uid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
+  function closeAllMenus() { document.querySelectorAll('.options-menu.open').forEach(m => m.classList.remove('open')); }
+  function closeAllPopovers() { bgPickerPopover.classList.remove('open'); }
+  function closeAllSwipeMenus(exceptWrap = null) {
+    document.querySelectorAll('.objective-swipe-wrap.menu-open').forEach(w => {
+      if (w === exceptWrap) return;
+      w.classList.remove('menu-open');
+      const r = w.querySelector('.objective-row');
+      if (r) r.style.transform = 'translateX(0)';
+    });
+  }
+  document.addEventListener('click', () => { closeAllMenus(); closeAllPopovers(); closeAllSwipeMenus(); });
+
+  // Patch 1: Cleanly close menus, popovers, modal, or calendar sheet on Escape
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    closeAllMenus();
+    closeAllPopovers();
+    closeAllSwipeMenus();
+    if (modalOverlay.classList.contains('open')) { closeModal(null); return; }
+    if (calPopover.classList.contains('open')) hideCalPopover();
+    else if (calOpen) closeCalSheet();
+  });
+
+  // ─────────────────────────────────────────────
+  // DATA NORMALIZATION
   // ─────────────────────────────────────────────
   function normalizeObjective(obj) {
     if (typeof obj === 'string') return { text: obj, done: false };
@@ -872,12 +1270,13 @@
   // ─────────────────────────────────────────────
   // SUPABASE AUTH & GOOGLE DOC MIRRORING
   // ─────────────────────────────────────────────
+  // Patch 2: Preserve subpath (e.g. GitHub Pages) in OAuth redirect URL
   async function signInWithGoogleForSync() {
     if (!db) { showToast('Cloud sync unavailable'); return; }
     try {
       const { error } = await db.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: window.location.origin }
+        options: { redirectTo: window.location.origin + window.location.pathname }
       });
       if (error) showToast('Sign-in failed');
     } catch (e) {
@@ -1389,7 +1788,7 @@
     calSheet.classList.remove('dragging-sheet');
     calBackdrop.style.transition = '';
     const elapsed = Math.max(1, Date.now() - sheetDragStartTime);
-    const velocity = sheetDragDeltaY / elapsed; // px/ms
+    const velocity = sheetDragDeltaY / elapsed;
     if (sheetDragDeltaY > 110 || (sheetDragDeltaY > 40 && velocity > 0.55)) {
       closeCalSheet();
     } else {
@@ -1549,32 +1948,6 @@
   calSignInBtn.addEventListener('click', handleSignIn);
   calSignOutBtn.addEventListener('click', handleSignOut);
   calRefreshBtn.addEventListener('click', async () => { await syncToGoogleDoc(); fetchEvents(false); });
-
-  // ─────────────────────────────────────────────
-  // THEME
-  // ─────────────────────────────────────────────
-  function applyTheme(theme, save = true) {
-    currentTheme = theme;
-    document.documentElement.setAttribute('data-theme', theme);
-    themeToggle.textContent = theme === 'dark' ? 'Light' : 'Dark';
-    if (save) saveNow();
-  }
-  themeToggle.addEventListener('click', () => applyTheme(currentTheme === 'light' ? 'dark' : 'light'));
-
-  // ─────────────────────────────────────────────
-  // UTILS
-  // ─────────────────────────────────────────────
-  function uid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
-  function closeAllMenus() { document.querySelectorAll('.options-menu.open').forEach(m => m.classList.remove('open')); }
-  function closeAllSwipeMenus(exceptWrap = null) {
-    document.querySelectorAll('.objective-swipe-wrap.menu-open').forEach(w => {
-      if (w === exceptWrap) return;
-      w.classList.remove('menu-open');
-      const r = w.querySelector('.objective-row');
-      if (r) r.style.transform = 'translateX(0)';
-    });
-  }
-  document.addEventListener('click', () => { closeAllMenus(); closeAllSwipeMenus(); });
 
   // ─────────────────────────────────────────────
   // RENDER ROLES & OBJECTIVES
@@ -1767,7 +2140,11 @@
 
         swipeWrap.addEventListener('touchend', () => {
           swipeWrap.classList.remove('dragging');
-          if (axisLocked !== 'x') return;
+          if (axisLocked !== 'x') {
+            axisLocked = null;
+            currentX = 0;
+            return;
+          }
 
           row.style.transform = 'translateX(0)';
           if (currentX >= COMPLETE_THRESHOLD) {
@@ -1779,6 +2156,15 @@
             swipeWrap.classList.remove('menu-open');
           }
           axisLocked = null;
+          currentX = 0;
+        });
+
+        // Patch 3: Reset objective row cleanly if an OS gesture interrupts a swipe
+        swipeWrap.addEventListener('touchcancel', () => {
+          swipeWrap.classList.remove('dragging');
+          row.style.transform = 'translateX(0)';
+          axisLocked = null;
+          currentX = 0;
         });
 
         row.appendChild(ta);
@@ -1840,16 +2226,25 @@
   // INIT
   // ─────────────────────────────────────────────
   (async function init() {
+    buildSwatches();
     initGoogleAuth();
 
     const session = await ensureSession();
     if (!session) cloudSignInBtn.style.display = 'inline-block';
 
+    let savedWallpaper = null;
+    try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
+
     const saved = await loadStateFromCloud();
     if (saved) {
       roles = normalizeRoles(saved.roles);
-      if (typeof saved.bgIdx === 'number') currentBgIdx = saved.bgIdx;
+      if (typeof saved.bgIdx === 'number' && BG_OPTIONS[saved.bgIdx]) currentBgIdx = saved.bgIdx;
       applyTheme(saved.theme === 'dark' ? 'dark' : 'light', false);
+      if (savedWallpaper?.dataUrl) {
+        applyWallpaper(savedWallpaper.dataUrl, savedWallpaper.filename || 'wallpaper', false);
+      } else {
+        applyBackground(currentBgIdx, false);
+      }
       restoreQotw(saved.qotw || '');
       render(true);
     } else {
@@ -1875,6 +2270,11 @@
         }
       ];
       applyTheme('light', false);
+      if (savedWallpaper?.dataUrl) {
+        applyWallpaper(savedWallpaper.dataUrl, savedWallpaper.filename || 'wallpaper', false);
+      } else {
+        applyBackground(currentBgIdx, false);
+      }
       restoreQotw('');
       render(true);
     }
