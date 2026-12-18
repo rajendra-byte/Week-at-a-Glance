@@ -3,21 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Weekly Planner v2.1</title>
+  <title>Weekly Planner v2.2</title>
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Weekly Planner">
   <meta name="theme-color" content="#285a48">
-  <link rel="icon" type="image/png" href="/apple-touch-icon.png">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="apple-touch-icon.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
   <!-- Google Identity Services -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <!-- Supabase Client -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
 
   <style>
     [data-theme="light"] {
@@ -810,7 +810,21 @@
         pointer-events: auto;
       }
     }
-  </style>
+  
+    button.options-menu-item{display:block;width:100%;text-align:left;border:0;background:transparent}
+    :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .toast.has-action{pointer-events:auto}
+    .toast button{margin-left:12px;background:none;border:0;color:inherit;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer}
+    .week-banner{margin:0 0 16px;padding:12px 16px;border:1px solid var(--border);border-radius:12px;background:var(--surface);display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:14px}
+    .week-banner[hidden]{display:none}
+    .week-banner span{flex:1;min-width:200px}
+    .week-banner button{padding:6px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);font:inherit;cursor:pointer}
+    .week-banner button.primary{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+    .history{margin:20px 0;font-size:13px;color:var(--text-muted)}
+    .history summary{cursor:pointer;padding:6px 0}
+    .history-week{padding:8px 0;border-top:1px solid var(--border)}
+    .history-week em{display:block;margin:2px 0 4px}
+</style>
 </head>
 <body>
 <div class="bg-layer" id="bgLayer" aria-hidden="true">
@@ -1000,7 +1014,7 @@
   let calEvents = [];
   let syncDocId = safeStorageGet(DOC_ID_KEY);
   let tokenClient = null;
-  let toastTimer = null;
+  let toastTimer = null, weekStart = null, archive = [], retryTimer = null, docTimer = null, docVerified = false, pushAfterLoad = false, tokenTimer = null;
 
   // ─────────────────────────────────────────────
   // DOM REFS
@@ -1055,11 +1069,18 @@
   const calSignOutBtn      = document.getElementById('calSignOutBtn');
   const calRefreshBtn      = document.getElementById('calRefreshBtn');
 
-  function showToast(msg) {
+  function showToast(msg, action) {
     toastEl.textContent = msg;
+    toastEl.setAttribute('aria-live', 'polite');
+    toastEl.classList.toggle('has-action', !!action);
+    if (action) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = action.label;
+      b.onclick = () => { toastEl.classList.remove('show'); action.fn(); };
+      toastEl.appendChild(b);
+    }
     toastEl.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1800);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), action ? 5500 : 1800);
   }
 
   // ─────────────────────────────────────────────
@@ -1250,8 +1271,9 @@
   // DATA NORMALIZATION
   // ─────────────────────────────────────────────
   function normalizeObjective(obj) {
-    if (typeof obj === 'string') return { text: obj, done: false };
+    if (typeof obj === 'string') return { id: uid(), text: obj, done: false };
     return {
+      id: obj?.id || uid(),
       text: typeof obj?.text === 'string' ? obj.text : '',
       done: Boolean(obj?.done)
     };
@@ -1299,6 +1321,7 @@
     const now = new Date().toLocaleString();
     const lines = [
       'WEEKLY PLANNER SYNC',
+      '(One-way mirror from the app: edits made here are overwritten)',
       `Last Updated: ${now}`,
       '',
       'Idea of the Week:',
@@ -1324,6 +1347,7 @@
 
   async function ensureSyncDoc() {
     if (!accessToken) return null;
+    if (syncDocId && docVerified) return syncDocId;
     if (syncDocId) {
       try {
         const check = await fetch(`https://www.googleapis.com/drive/v3/files/${syncDocId}?fields=id,trashed`, {
@@ -1331,7 +1355,7 @@
         });
         if (check.ok) {
           const meta = await check.json();
-          if (!meta.trashed) return syncDocId;
+          if (!meta.trashed) { docVerified = true; return syncDocId; }
         }
       } catch (e) {}
       syncDocId = null;
@@ -1377,6 +1401,7 @@
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'text/plain; charset=UTF-8' },
         body: formatPlannerPlainText()
       });
+      if (uploadRes.status === 404) docVerified = false;
       return uploadRes.ok;
     } catch (e) {
       return false;
@@ -1402,7 +1427,7 @@
     if (isSaving) { queuedSave = true; return; }
     isSaving = true;
 
-    const localState = { roles, qotw, theme: currentTheme, bgIdx: currentBgIdx };
+    const localState = { roles, qotw, theme: currentTheme, bgIdx: currentBgIdx, weekStart, archive, updatedAt: Date.now() };
     safeStorageSet(STORAGE_KEY, JSON.stringify(localState));
 
     try {
@@ -1413,20 +1438,22 @@
         .from('planner_data')
         .upsert({ user_id: session.user.id, content: localState, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
       if (error) throw error;
-      if (accessToken) {
-        const docOk = await syncToGoogleDoc();
-        setSyncStatus(docOk ? 'Saved to cloud & Doc' : 'Saved to cloud');
-      } else {
-        setSyncStatus('Saved to cloud');
-      }
+      setSyncStatus('Saved to cloud');
+      if (accessToken) scheduleDocSync();
     } catch (e) {
-      setSyncStatus('Local preview');
+      if (!navigator.onLine) setSyncStatus('Offline · saved on device');
+      else if (e && e.message === 'No Supabase session') setSyncStatus('Saved on device · sign in to sync');
+      else { setSyncStatus('Sync failed · retrying'); clearTimeout(retryTimer); retryTimer = setTimeout(saveNow, 15000); }
     } finally {
       isSaving = false;
       if (queuedSave) { queuedSave = false; saveNow(); }
     }
   }
 
+  function scheduleDocSync() { clearTimeout(docTimer); docTimer = setTimeout(syncToGoogleDoc, 8000); }
+  window.addEventListener('online', () => saveNow());
+
+  // Newest copy wins (local vs cloud) instead of cloud always overwriting
   async function loadStateFromCloud() {
     let local = null;
     try { local = JSON.parse(safeStorageGet(STORAGE_KEY)); } catch {}
@@ -1435,10 +1462,14 @@
       if (!session) throw new Error('No Supabase session');
       const { data, error } = await db.from('planner_data').select('content').eq('user_id', session.user.id).maybeSingle();
       if (error) throw error;
+      const cloud = data && data.content && Object.keys(data.content).length > 0 ? data.content : null;
+      if (local && (!cloud || (local.updatedAt || 0) > (cloud.updatedAt || 0))) {
+        pushAfterLoad = true; setSyncStatus('Syncing local changes…'); return local;
+      }
       setSyncStatus('Synced');
-      if (data && data.content && Object.keys(data.content).length > 0) return data.content;
+      if (cloud) return cloud;
     } catch (e) {
-      setSyncStatus('Local preview');
+      setSyncStatus(navigator.onLine ? 'Saved on device · sign in to sync' : 'Offline · saved on device');
     }
     return local;
   }
@@ -1537,7 +1568,7 @@
       const s = new Date(ev.start.dateTime);
       const e = ev.end?.dateTime ? new Date(ev.end.dateTime) : new Date(s.getTime() + 30 * 60000);
       const startMin = s.getHours() * 60 + s.getMinutes();
-      const endMin = Math.max(startMin + 20, e.getHours() * 60 + e.getMinutes());
+      const endMin = isSameDay(s, e) ? Math.max(startMin + 20, e.getHours() * 60 + e.getMinutes()) : 24 * 60;
       return { ev, startMin, endMin, col: 0, totalCols: 1 };
     }).sort((a, b) => a.startMin - b.startMin || b.endMin - a.endMin);
 
@@ -1917,31 +1948,53 @@
     if (!accessToken) return;
     calStatus.textContent = 'Loading…';
     const { sunday, saturday } = getWeekBounds(calWeekOffset);
-    const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${encodeURIComponent(sunday.toISOString())}&timeMax=${encodeURIComponent(saturday.toISOString())}&singleEvents=true&orderBy=startTime&maxResults=100`;
+    const h = { headers: { Authorization: `Bearer ${accessToken}` } };
+    const base = 'https://www.googleapis.com/calendar/v3/calendars/';
+    const qs = `events?timeMin=${encodeURIComponent(sunday.toISOString())}&timeMax=${encodeURIComponent(saturday.toISOString())}&singleEvents=true&orderBy=startTime&maxResults=250`;
     try {
-      const res = await fetch(url, { headers: { Authorization: `Bearer ${accessToken}` } });
-      if (res.status === 401) { handleSignOut(); calStatus.textContent = 'Session expired'; return; }
-      const data = await res.json(); calEvents = data.items || [];
+      let cals = [{ id: 'primary' }];
+      try {
+        const r = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader', h);
+        if (r.status === 401) throw 401;
+        const sel = ((await r.json()).items || []).filter(c => c.selected);
+        if (sel.length) cals = sel;
+      } catch (e) { if (e === 401) throw e; }
+      const lists = await Promise.all(cals.map(async c => {
+        let items = [], tok = '';
+        do {
+          const r = await fetch(`${base}${encodeURIComponent(c.id)}/${qs}${tok ? '&pageToken=' + tok : ''}`, h);
+          if (r.status === 401) throw 401;
+          const d = await r.json(); items = items.concat(d.items || []); tok = d.nextPageToken || '';
+        } while (tok);
+        return items;
+      }));
+      const seen = new Set();
+      calEvents = lists.flat().filter(ev => !seen.has(ev.id) && seen.add(ev.id))
+        .sort((a, b) => new Date(a.start?.dateTime || a.start?.date) - new Date(b.start?.dateTime || b.start?.date));
       calStatus.textContent = `${calEvents.length} event${calEvents.length !== 1 ? 's' : ''} this week`;
       renderCalendar(shouldScroll);
-    } catch (e) { calStatus.textContent = 'Failed to load events'; }
+    } catch (e) {
+      if (e === 401 && tokenClient) { calStatus.textContent = 'Refreshing session…'; tokenClient.requestAccessToken({ prompt: '' }); }
+      else calStatus.textContent = 'Failed to load events';
+    }
   }
   function initGoogleAuth() {
     if (typeof google === 'undefined' || !google.accounts) { setTimeout(initGoogleAuth, 250); return; }
     tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID, scope: SCOPES,
+      client_id: CLIENT_ID, scope: SCOPES, error_callback: () => {},
       callback: async (response) => {
         if (response.error) { calStatus.textContent = 'Sign-in failed'; return; }
-        accessToken = response.access_token;
+        accessToken = response.access_token; safeStorageSet('wp-gcal', '1'); clearTimeout(tokenTimer); tokenTimer = setTimeout(() => tokenClient.requestAccessToken({ prompt: '' }), Math.max(60, (response.expires_in || 3600) - 300) * 1000);
         calSignInBtn.style.display = 'none'; calSignOutBtn.style.display = 'inline-block'; calRefreshBtn.style.display = 'inline-block';
         await syncToGoogleDoc(); fetchEvents(true);
       }
     });
+    if (safeStorageGet('wp-gcal')) { try { tokenClient.requestAccessToken({ prompt: 'none' }); } catch (e) {} }
   }
   function handleSignIn() { if (!tokenClient) return; tokenClient.requestAccessToken({ prompt: '' }); }
   function handleSignOut() {
     if (accessToken) google.accounts.oauth2.revoke(accessToken, () => {});
-    accessToken = null; calEvents = []; calStatus.textContent = 'Not connected';
+    accessToken = null; calEvents = []; safeStorageRemove('wp-gcal'); clearTimeout(tokenTimer); calStatus.textContent = 'Not connected';
     calSignInBtn.style.display = 'inline-block'; calSignOutBtn.style.display = 'none'; calRefreshBtn.style.display = 'none';
     renderCalendar(false);
   }
@@ -1993,11 +2046,11 @@
       const optBtn = document.createElement('button');
       optBtn.className = 'options-btn';
       optBtn.textContent = '⋯';
-      optBtn.setAttribute('aria-label', 'Role options');
+      optBtn.setAttribute('aria-label', 'Role options'); optBtn.setAttribute('aria-haspopup', 'menu');
       const menu = document.createElement('div');
       menu.className = 'options-menu';
 
-      const renameItem = document.createElement('div');
+      const renameItem = document.createElement('button'); renameItem.type = 'button'; renameItem.setAttribute('role', 'menuitem');
       renameItem.className = 'options-menu-item';
       renameItem.textContent = 'Rename role';
       renameItem.addEventListener('click', () => {
@@ -2007,12 +2060,14 @@
         window.getSelection().removeAllRanges(); window.getSelection().addRange(range);
       });
 
-      const removeItem = document.createElement('div');
+      const removeItem = document.createElement('button'); removeItem.type = 'button'; removeItem.setAttribute('role', 'menuitem');
       removeItem.className = 'options-menu-item danger';
       removeItem.textContent = 'Remove role';
       removeItem.addEventListener('click', () => {
+        const at = roleIdx, gone = role;
         roles = roles.filter(r => r.id !== role.id);
         render();
+        showToast('Role removed', { label: 'Undo', fn: () => { roles.splice(Math.min(at, roles.length), 0, gone); render(); } });
       });
 
       menu.appendChild(renameItem); menu.appendChild(removeItem);
@@ -2039,23 +2094,24 @@
 
         const ta = document.createElement('textarea');
         ta.className = 'objective-textarea';
-        ta.placeholder = 'Write an objective…';
+        ta.placeholder = 'Write an objective…'; ta.setAttribute('aria-label', 'Objective');
         ta.rows = 1;
         ta.value = objData.text;
         autoResize(ta);
 
         ta.addEventListener('input', () => {
           autoResize(ta);
-          const ci = Array.from(objList.children).indexOf(swipeWrap);
+          const ci = roles[roleIdx].objectives.findIndex(o => o.id === objData.id);
           if (ci >= 0) roles[roleIdx].objectives[ci].text = ta.value;
           scheduleSave();
         });
 
         ta.addEventListener('keydown', e => {
+          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); toggleDone(); return; }
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
-            const ci = Array.from(objList.children).indexOf(swipeWrap);
-            roles[roleIdx].objectives.splice(ci + 1, 0, { text: '', done: false });
+            const ci = roles[roleIdx].objectives.findIndex(o => o.id === objData.id);
+            roles[roleIdx].objectives.splice(ci + 1, 0, { id: uid(), text: '', done: false });
             const newWrap = buildObjectiveRow(ci + 1);
             objList.insertBefore(newWrap, swipeWrap.nextSibling);
             newWrap.querySelector('textarea').focus();
@@ -2077,7 +2133,7 @@
         drawerDelBtn.textContent = 'Delete';
 
         function toggleDone() {
-          const ci = Array.from(objList.children).indexOf(swipeWrap);
+          const ci = roles[roleIdx].objectives.findIndex(o => o.id === objData.id);
           if (ci < 0) return;
           const nextDone = !roles[roleIdx].objectives[ci].done;
           roles[roleIdx].objectives[ci].done = nextDone;
@@ -2091,10 +2147,10 @@
         }
 
         function deleteObjective() {
-          const ci = Array.from(objList.children).indexOf(swipeWrap);
-          if (ci >= 0) roles[roleIdx].objectives.splice(ci, 1);
+          const ci = roles[roleIdx].objectives.findIndex(o => o.id === objData.id);
+          const removed = ci >= 0 ? roles[roleIdx].objectives.splice(ci, 1)[0] : null;
           swipeWrap.remove();
-          showToast('Objective deleted');
+          showToast('Objective deleted', removed && { label: 'Undo', fn: () => { const tr = roles.find(x => x.id === role.id); if (!tr) return; tr.objectives.splice(Math.min(ci, tr.objectives.length), 0, removed); render(); } });
           saveNow();
         }
 
@@ -2180,7 +2236,7 @@
       addObjBtn.type = 'button';
       addObjBtn.textContent = '+ objective';
       addObjBtn.addEventListener('click', () => {
-        roles[roleIdx].objectives.push({ text: '', done: false });
+        roles[roleIdx].objectives.push({ id: uid(), text: '', done: false });
         const newWrap = buildObjectiveRow(roles[roleIdx].objectives.length - 1);
         objList.appendChild(newWrap);
         newWrap.querySelector('textarea').focus();
@@ -2223,6 +2279,46 @@
   });
 
   // ─────────────────────────────────────────────
+  // WEEK ROLLOVER & HISTORY
+  // ─────────────────────────────────────────────
+  const weekBanner = document.createElement('div'); weekBanner.className = 'week-banner'; weekBanner.hidden = true; rolesContainer.before(weekBanner);
+  const historyEl = document.createElement('details'); historyEl.className = 'history'; rolesContainer.after(historyEl);
+  function weekKey() { const d = getWeekBounds(0).sunday; return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  function renderHistory() {
+    historyEl.hidden = !archive.length; historyEl.innerHTML = '';
+    const sm = document.createElement('summary'); sm.textContent = `Past weeks (${archive.length})`; historyEl.appendChild(sm);
+    archive.slice().reverse().forEach(w => {
+      const d = document.createElement('div'); d.className = 'history-week';
+      const t = document.createElement('strong'); t.textContent = `Week of ${w.week}`; d.appendChild(t);
+      if (w.idea) { const i = document.createElement('em'); i.textContent = w.idea; d.appendChild(i); }
+      w.items.forEach(it => { const p = document.createElement('div'); p.textContent = `✓ ${it.role}: ${it.text}`; d.appendChild(p); });
+      historyEl.appendChild(d);
+    });
+  }
+  function setupWeek() {
+    const cur = weekKey();
+    renderHistory();
+    if (!weekStart || weekStart === cur) { if (!weekStart) { weekStart = cur; scheduleSave(); } weekBanner.hidden = true; return; }
+    const objs = roles.flatMap(r => r.objectives.filter(o => o.text.trim()).map(o => ({ role: r.name, text: o.text.trim(), done: o.done })));
+    const done = objs.filter(o => o.done), open = objs.length - done.length;
+    if (!objs.length && !qotw.trim()) { weekStart = cur; scheduleSave(); weekBanner.hidden = true; return; }
+    weekBanner.hidden = false; weekBanner.innerHTML = '';
+    const msg = document.createElement('span');
+    msg.textContent = `New week! Archive ${done.length} completed, carry over ${open} unfinished, and clear the weekly idea?`;
+    const go = document.createElement('button'); go.type = 'button'; go.className = 'primary'; go.textContent = 'Start new week';
+    const no = document.createElement('button'); no.type = 'button'; no.textContent = 'Not now';
+    no.onclick = () => { weekBanner.hidden = true; };
+    go.onclick = () => {
+      const snap = JSON.stringify({ roles, qotw, archive, weekStart });
+      archive = archive.concat({ week: weekStart, idea: qotw.trim(), items: done }).slice(-12);
+      roles.forEach(r => { r.objectives = r.objectives.filter(o => !o.done); });
+      qotw = ''; restoreQotw(''); weekStart = cur; weekBanner.hidden = true; render(); renderHistory();
+      showToast('New week started', { label: 'Undo', fn: () => { const o = JSON.parse(snap); roles = o.roles; archive = o.archive; weekStart = o.weekStart; restoreQotw(o.qotw); render(); renderHistory(); setupWeek(); } });
+    };
+    weekBanner.append(msg, go, no);
+  }
+
+  // ─────────────────────────────────────────────
   // INIT
   // ─────────────────────────────────────────────
   (async function init() {
@@ -2237,7 +2333,7 @@
 
     const saved = await loadStateFromCloud();
     if (saved) {
-      roles = normalizeRoles(saved.roles);
+      roles = normalizeRoles(saved.roles); archive = Array.isArray(saved.archive) ? saved.archive : []; weekStart = saved.weekStart || null;
       if (typeof saved.bgIdx === 'number' && BG_OPTIONS[saved.bgIdx]) currentBgIdx = saved.bgIdx;
       applyTheme(saved.theme === 'dark' ? 'dark' : 'light', false);
       if (savedWallpaper?.dataUrl) {
@@ -2278,6 +2374,8 @@
       restoreQotw('');
       render(true);
     }
+    setupWeek();
+    if (pushAfterLoad) scheduleSave();
   })();
 </script>
 </body>
