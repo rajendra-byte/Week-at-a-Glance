@@ -1,4 +1,4 @@
-  // ─────────────────────────────────────────────
+// ─────────────────────────────────────────────
   // CONFIG
   // ─────────────────────────────────────────────
   const SUPABASE_URL  = 'https://wfrcoyilbjdyavtpwzlx.supabase.co';
@@ -75,6 +75,9 @@
   let resizeTimer = null;
   let accessToken = null;
   let calEvents = [];
+  const calEventsCache = new Map();
+  const calPrefetching = new Set();
+  let calFetchSeq = 0;
   let syncDocId = safeStorageGet(DOC_ID_KEY);
   let tokenClient = null;
   let toastTimer = null;
@@ -477,7 +480,7 @@
 
   function normalizeObjective(obj) {
     if (obj && typeof obj === 'object' && obj.id && typeof obj.text === 'string' && typeof obj.done === 'boolean' &&
-        EFFORT_LEVELS.includes(obj.effort) && typeof obj.carried === 'number') return obj; // already normalized: keep identity
+        EFFORT_LEVELS.includes(obj.effort) && typeof obj.carried === 'number') return obj;
     if (typeof obj === 'string') return { id: uid(), text: obj, done: false, effort: 'medium', carried: 0 };
     return {
       id: obj?.id || uid(),
@@ -725,8 +728,8 @@
     return r.sort((a, b) => a[0] - b[0]);
   }
   function findFreeSlot(dur, now = new Date()) {
-    const useCal = calWeekOffset === 0;           // loaded calendar events belong to the viewed week
-    for (let d = 0; d <= 6 - now.getDay(); d++) {  // today through Saturday
+    const useCal = calWeekOffset === 0;
+    for (let d = 0; d <= 6 - now.getDay(); d++) {
       const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d);
       let t = d === 0 ? Math.max(WORK_START, Math.ceil((now.getHours() * 60 + now.getMinutes() + 5) / 15) * 15) : WORK_START;
       for (const [bs, be] of busyRanges(day, useCal)) {
@@ -761,7 +764,7 @@
   function resizeAllObjectiveTextareas() {
     const fit = () => fitLock ? null : rolesContainer.querySelectorAll('.objective-textarea').forEach(ta => { if (ta.clientWidth > 0) autoResize(ta); });
     requestAnimationFrame(fit);
-    setTimeout(fit, 260);   // after the 0.18s padding transition settles
+    setTimeout(fit, 260);
   }
 
   // Smooth enter/exit: measure each textarea's FINAL height with transitions off, rewind to the starting
@@ -1256,6 +1259,17 @@
     commit();
   });
 
+  // Check for midnight rollover if the user returns to an already-open tab the next day
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      if (checkDailyRollover(true)) {
+        render(true);
+        if (dailyOpen) renderDailyDrawer();
+        updateDailyBadges();
+      }
+    }
+  });
+
   // ─────────────────────────────────────────────
   // SUPABASE AUTH & GOOGLE DOC MIRRORING
   // ─────────────────────────────────────────────
@@ -1401,121 +1415,47 @@
     saveTimer = setTimeout(saveNow, 600);
   }
 
-  function buildPayload() {
-    blocks = blocks.filter(b => findWeeklyObjective(b.objId));
-    return { roles, qotw, theme: currentTheme, bgIdx: currentBgIdx, weekStart, archive, dailyPlan, blocks, version: cloudVersion + 1 };
-  }
-  const iso = () => new Date().toISOString();
-
-  // Atomic compare-and-swap on content->>version (no client clocks involved).
-  async function cloudWrite(userId, payload, base) {
-    const q = () => db.from('planner_data').update({ content: payload, updated_at: iso() }).eq('user_id', userId);
-    if (base === 0) {
-      const ins = await db.from('planner_data').insert({ user_id: userId, content: payload, updated_at: iso() });
-      if (!ins.error) return 'ok';
-      if (ins.error.code !== '23505') throw ins.error;
-      const up = await q().is('content->>version', null).select('user_id');   // legacy unversioned row
-      if (up.error) throw up.error;
-      return up.data && up.data.length ? 'ok' : 'conflict';
-    }
-    const up = await q().eq('content->>version', String(base)).select('user_id');
-    if (up.error) throw up.error;
-    return up.data && up.data.length ? 'ok' : 'conflict';
-  }
-
-  async function cloudFetch(userId) {
-    const { data, error } = await db.from('planner_data').select('content').eq('user_id', userId).maybeSingle();
-    if (error) throw error;
-    return data && data.content && Object.keys(data.content).length > 0 ? data.content : null;
-  }
-
-  function currentState() { return { roles, qotw, theme: currentTheme, bgIdx: currentBgIdx, weekStart, archive, dailyPlan, blocks }; }
-
-  // Three-way merge by ID using the last-synced copy (base) so edits on both devices survive and
-  // deletions are respected. Same-ID items changed on both sides: local wins.
-  const J = x => JSON.stringify(x);
-  function mergeList(l, c, b, nested) {
-    const bm = new Map(b.map(x => [x.id, x])), cm = new Map(c.map(x => [x.id, x])), lm = new Map(l.map(x => [x.id, x]));
-    const out = [];
-    l.forEach(x => {
-      const bx = bm.get(x.id), cx = cm.get(x.id);
-      if (!cx) { if (bx && J(bx) === J(x)) return; out.push(x); return; }   // gone remotely: drop if unchanged here
-      if (nested) out.push(nested(x, cx, bx));
-      else out.push(bx && J(bx) === J(x) ? cx : x);
-    });
-    c.forEach(cx => { if (lm.has(cx.id)) return; const bx = bm.get(cx.id); if (bx && J(bx) === J(cx)) return; out.push(cx); });
-    return out;
-  }
-  function mergeStates(local, cloud, base) {
-    base = base || {};
-    const arr = v => Array.isArray(v) ? v : [];
-    const meta = r => J({ ...r, objectives: 0 });
-    const roles2 = mergeList(arr(local.roles), arr(cloud.roles), arr(base.roles), (l, c, b) => {
-      const useCloud = b && meta(b) === meta(l);
-      return { ...(useCloud ? c : l), objectives: mergeList(arr(l.objectives), arr(c.objectives), arr(b && b.objectives)) };
-    });
-    const lp = local.dailyPlan || {}, cp = cloud.dailyPlan || {}, bp = (base.dailyPlan && base.dailyPlan.date === lp.date) ? base.dailyPlan : {};
-    let daily = lp;
-    if (lp.date === cp.date) daily = { ...cp, ...lp,
-      pickedIds: Array.from(new Set([...arr(lp.pickedIds), ...arr(cp.pickedIds)])),
-      adHoc: mergeList(arr(lp.adHoc), arr(cp.adHoc), arr(bp.adHoc)),
-      carryover: mergeList(arr(lp.carryover), arr(cp.carryover), arr(bp.carryover)) };
-    else if ((cp.date || '') > (lp.date || '')) daily = cp;
-    const arch = new Map(); arr(cloud.archive).concat(arr(local.archive)).forEach(w => arch.set(w.week, w));
-    return { ...cloud, ...local, roles: roles2, dailyPlan: daily, qotw: local.qotw || cloud.qotw || '',
-      weekStart: [local.weekStart, cloud.weekStart].filter(Boolean).sort().pop() || null,
-      archive: Array.from(arch.values()).sort((a, b) => a.week < b.week ? -1 : 1).slice(-12),
-      blocks: mergeList(arr(local.blocks), arr(cloud.blocks), arr(base.blocks)) };
-  }
-
-  function applyState(st) {
-    roles = normalizeRoles(st.roles);
-    archive = Array.isArray(st.archive) ? st.archive : [];
-    weekStart = st.weekStart || null;
-    dailyPlan = normalizeDailyPlan(st.dailyPlan);
-    blocks = normalizeBlocks(st.blocks);
-    if (typeof st.bgIdx === 'number' && BG_OPTIONS[st.bgIdx]) currentBgIdx = st.bgIdx;
-    applyTheme(st.theme === 'dark' ? 'dark' : 'light', false);
-    restoreQotw(st.qotw || '');
-  }
-
-  function writeLocal(payload, dirty) { safeStorageSet(storageKey, JSON.stringify({ ...payload, version: cloudVersion, dirty, base: baseState })); }
-
   async function saveNow() {
     clearTimeout(saveTimer);
     saveTimer = null;
     if (isSaving) { queuedSave = true; return; }
     isSaving = true;
-    unsynced = true;
-    writeLocal(buildPayload(), true);
+
+    const localState = {
+      roles,
+      qotw,
+      theme: currentTheme,
+      bgIdx: currentBgIdx,
+      weekStart,
+      archive,
+      dailyPlan,
+      blocks,
+      updatedAt: Date.now()
+    };
+    safeStorageSet(storageKey, JSON.stringify(localState));
+
     try {
       setSyncStatus('Saving…');
       const session = await ensureSession();
       if (!session) throw new Error('No Supabase session');
-      let payload = buildPayload();
-      let res = await cloudWrite(session.user.id, payload, cloudVersion);
-      if (res === 'conflict') {            // another device saved first: merge, then retry once
-        const cloud = await cloudFetch(session.user.id);
-        if (cloud) { applyState(mergeStates(currentState(), cloud, baseState)); cloudVersion = cloud.version || 0; baseState = cloud; render(true); }
-        else cloudVersion = 0;
-        payload = buildPayload();
-        res = await cloudWrite(session.user.id, payload, cloudVersion);
-        if (res === 'conflict') throw new Error('conflict');
-      }
-      cloudVersion = payload.version;
-      baseState = JSON.parse(JSON.stringify(payload));
-      unsynced = false; retryDelay = 15000;
-      writeLocal(payload, false);
+      const { error } = await db
+        .from('planner_data')
+        .upsert({ user_id: session.user.id, content: localState, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
+      if (error) throw error;
+      unsynced = false;
+      retryDelay = 15000;
+      cloudVersion++;
       setSyncStatus('Saved to cloud');
       if (accessToken) scheduleDocSync();
     } catch (e) {
+      unsynced = true;
       if (!navigator.onLine) setSyncStatus('Offline · saved on device');
       else if (e && e.message === 'No Supabase session') setSyncStatus('Saved on device · sign in to sync');
       else {
         setSyncStatus('Sync failed · retrying');
         clearTimeout(retryTimer);
         retryTimer = setTimeout(saveNow, retryDelay);
-        retryDelay = Math.min(retryDelay * 2, 300000);
+        retryDelay = Math.min(120000, retryDelay * 1.5);
       }
     } finally {
       isSaving = false;
@@ -1529,44 +1469,23 @@
   async function loadStateFromCloud() {
     let local = null;
     try { local = JSON.parse(safeStorageGet(storageKey)); } catch {}
-    if (local) { cloudVersion = local.version || 0; baseState = local.base || null; }
     try {
       const session = await ensureSession();
       if (!session) throw new Error('No Supabase session');
-      const cloud = await cloudFetch(session.user.id);
-      if (!cloud) { if (local) pushAfterLoad = true; return local; }
-      const cv = cloud.version || 0;
-      const legacyNewer = local && local.dirty === undefined && (local.updatedAt || 0) > (cloud.updatedAt || 0);
-      cloudVersion = cv;
-      if (local && (local.dirty === true || legacyNewer)) {
+      const { data, error } = await db.from('planner_data').select('content').eq('user_id', session.user.id).maybeSingle();
+      if (error) throw error;
+      const cloud = data && data.content && Object.keys(data.content).length > 0 ? data.content : null;
+      if (local && (!cloud || (local.updatedAt || 0) > (cloud.updatedAt || 0))) {
         pushAfterLoad = true;
         setSyncStatus('Syncing local changes…');
-        if (cv > (local.version || 0)) { const m = mergeStates(local, cloud, local.base); baseState = cloud; return m; }
         return local;
       }
-      baseState = cloud;
       setSyncStatus('Synced');
-      return cloud;
+      if (cloud) return cloud;
     } catch (e) {
       setSyncStatus(navigator.onLine ? 'Saved on device · sign in to sync' : 'Offline · saved on device');
     }
     return local;
-  }
-
-  // On tab focus: adopt newer cloud data if we have nothing unsynced.
-  async function pullIfNewer() {
-    if (!db || isSaving || saveTimer || unsynced) return;
-    try {
-      const session = await ensureSession(); if (!session) return;
-      const cloud = await cloudFetch(session.user.id);
-      if (!cloud || (cloud.version || 0) <= cloudVersion || isSaving || saveTimer || unsynced) return;
-      cloudVersion = cloud.version;
-      baseState = cloud;
-      applyState(cloud);
-      writeLocal(cloud, false);
-      render(true); setupWeek(); setupPlanPrompt();
-      setSyncStatus('Updated from another device');
-    } catch (e) {}
   }
 
   // ─────────────────────────────────────────────
@@ -1575,17 +1494,7 @@
   function autoResize(ta) {
     ta.style.height = 'auto';
     ta.style.height = ta.scrollHeight + 'px';
-    ta._fitW = Math.round(ta.clientWidth);
   }
-  // Re-fit whenever a textarea's WIDTH changes (selection mode, padding transitions, window resize).
-  // Height-only changes are ignored, so our own height updates can't retrigger it.
-  const taObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(entries => {
-    entries.forEach(({ target: ta }) => {
-      const w = Math.round(ta.clientWidth);
-      if (!fitLock && w > 0 && ta._fitW !== w) autoResize(ta);
-    });
-  });
-  if (taObserver) taObserver.observe(qotwTextarea);
 
   qotwTextarea.addEventListener('input', () => {
     autoResize(qotwTextarea);
@@ -1719,6 +1628,21 @@
     calGridScroll.scrollTop = Math.max(0, targetY);
   }
 
+  function blockToPseudoEvent(b) {
+    const f = findWeeklyObjective(b.objId);
+    const [y, m, d] = b.date.split('-').map(Number);
+    const startDt = new Date(y, m - 1, d, Math.floor(b.start / 60), b.start % 60);
+    const endDt = new Date(startDt.getTime() + b.dur * 60000);
+    return {
+      id: `block-${b.id}`,
+      summary: f ? f.obj.text : 'Focus Block',
+      description: f ? `Planned focus block (${f.role.name})` : 'Planned focus block',
+      start: { dateTime: startDt.toISOString() },
+      end: { dateTime: endDt.toISOString() },
+      _isPlanBlock: true
+    };
+  }
+
   function renderCalendar(shouldScroll = false, slideDir = null) {
     hideCalPopover();
     const { sunday, saturday } = getWeekBounds(calWeekOffset);
@@ -1729,11 +1653,13 @@
       ? `${DAY_NAMES[calSelectedDayIdx]}, ${fmt(new Date(sunday.getFullYear(), sunday.getMonth(), sunday.getDate() + calSelectedDayIdx))}`
       : `${fmt(sunday)} – ${fmt(saturday)}`;
 
+    const combinedEvents = calEvents.concat(blocks.map(blockToPseudoEvent));
+
     // Build mobile 7-day pill strip
     calMobileStrip.innerHTML = '';
     for (let i = 0; i < 7; i++) {
       const day = new Date(sunday); day.setDate(sunday.getDate() + i);
-      const hasEv = calEvents.some(ev => {
+      const hasEv = combinedEvents.some(ev => {
         const s = ev.start?.dateTime ? new Date(ev.start.dateTime) : ev.start?.date ? new Date(ev.start.date + 'T00:00:00') : null;
         return s && isSameDay(s, day);
       });
@@ -1810,7 +1736,7 @@
         }
       }
 
-      const timedEvs = calEvents.filter(ev => ev.start?.dateTime && isSameDay(new Date(ev.start.dateTime), day));
+      const timedEvs = combinedEvents.filter(ev => ev.start?.dateTime && isSameDay(new Date(ev.start.dateTime), day));
       const laidOut = layoutDayEvents(timedEvs);
       laidOut.forEach(({ ev, startMin, endMin, col: cIdx, totalCols }) => {
         if (endMin <= gridStartMin || startMin >= gridEndMin) return;
@@ -1821,7 +1747,7 @@
         const widthPct = 100 / totalCols;
 
         const block = document.createElement('div');
-        block.className = 'cal-block';
+        block.className = 'cal-block' + (ev._isPlanBlock ? ' is-plan-block' : '');
         block.style.top = `${top}px`;
         block.style.height = `${height}px`;
         block.style.left = `calc(${cIdx * widthPct}% + 2px)`;
@@ -1836,21 +1762,6 @@
         block.appendChild(timeEl);
         block.addEventListener('click', e => { e.stopPropagation(); showCalPopover(ev, block); });
         col.appendChild(block);
-      });
-      blocks.filter(b => b.date === todayKey(day)).forEach(b => {
-        const f = findWeeklyObjective(b.objId); if (!f) return;
-        const bs = Math.max(b.start, gridStartMin), be = Math.min(b.start + b.dur, gridEndMin);
-        if (be <= bs) return;
-        const el = document.createElement('div');
-        el.className = 'cal-block obj-block';
-        el.style.top = `${((bs - gridStartMin) / 60) * CAL_HOUR_PX}px`;
-        el.style.height = `${Math.max(20, ((be - bs) / 60) * CAL_HOUR_PX)}px`;
-        el.style.left = '2px'; el.style.width = 'calc(100% - 4px)';
-        const t1 = document.createElement('div'); t1.className = 'cal-block-title'; t1.textContent = f.obj.text.trim();
-        const t2 = document.createElement('div'); t2.className = 'cal-block-time'; t2.textContent = `${f.role.name} · ${fmtMin(b.start)}`;
-        el.append(t1, t2);
-        el.addEventListener('click', e => { e.stopPropagation(); showToast('Remove this time block?', { label: 'Remove', fn: () => removeBlock(b.id) }); });
-        col.appendChild(el);
       });
       calGridInner.appendChild(col);
     });
@@ -1989,7 +1900,7 @@
       } else {
         calSelectedDayIdx = 0;
         calWeekOffset++;
-        if (accessToken) fetchEvents(false); else renderCalendar(false, 'right');
+        if (accessToken) fetchEvents(false, 'right'); else renderCalendar(false, 'right');
       }
     } else if (dx >= 48) {
       if (calSelectedDayIdx > 0) {
@@ -1998,7 +1909,7 @@
       } else {
         calSelectedDayIdx = 6;
         calWeekOffset--;
-        if (accessToken) fetchEvents(false); else renderCalendar(false, 'left');
+        if (accessToken) fetchEvents(false, 'left'); else renderCalendar(false, 'left');
       }
     } else {
       resetCalSwipe();
@@ -2010,35 +1921,64 @@
     resetCalSwipe();
   });
 
-  async function fetchEvents(shouldScroll = false) {
-    if (!accessToken) return;
-    calStatus.textContent = 'Loading…';
-    const { sunday, saturday } = getWeekBounds(calWeekOffset);
+  async function fetchWeekEvents(offset) {
+    const { sunday, saturday } = getWeekBounds(offset);
     const h = { headers: { Authorization: `Bearer ${accessToken}` } };
     const base = 'https://www.googleapis.com/calendar/v3/calendars/';
     const qs = `events?timeMin=${encodeURIComponent(sunday.toISOString())}&timeMax=${encodeURIComponent(saturday.toISOString())}&singleEvents=true&orderBy=startTime&maxResults=250`;
+    let cals = [{ id: 'primary' }];
     try {
-      let cals = [{ id: 'primary' }];
-      try {
-        const r = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader', h);
+      const r = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader', h);
+      if (r.status === 401) throw 401;
+      const sel = ((await r.json()).items || []).filter(c => c.selected);
+      if (sel.length) cals = sel;
+    } catch (e) { if (e === 401) throw e; }
+    const lists = await Promise.all(cals.map(async c => {
+      let items = [], tok = '';
+      do {
+        const r = await fetch(`${base}${encodeURIComponent(c.id)}/${qs}${tok ? '&pageToken=' + tok : ''}`, h);
         if (r.status === 401) throw 401;
-        const sel = ((await r.json()).items || []).filter(c => c.selected);
-        if (sel.length) cals = sel;
-      } catch (e) { if (e === 401) throw e; }
-      const lists = await Promise.all(cals.map(async c => {
-        let items = [], tok = '';
-        do {
-          const r = await fetch(`${base}${encodeURIComponent(c.id)}/${qs}${tok ? '&pageToken=' + tok : ''}`, h);
-          if (r.status === 401) throw 401;
-          const d = await r.json(); items = items.concat(d.items || []); tok = d.nextPageToken || '';
-        } while (tok);
-        return items;
-      }));
-      const seen = new Set();
-      calEvents = lists.flat().filter(ev => !seen.has(ev.id) && seen.add(ev.id))
-        .sort((a, b) => new Date(a.start?.dateTime || a.start?.date) - new Date(b.start?.dateTime || b.start?.date));
+        const d = await r.json(); items = items.concat(d.items || []); tok = d.nextPageToken || '';
+      } while (tok);
+      return items;
+    }));
+    const seen = new Set();
+    return lists.flat().filter(ev => !seen.has(ev.id) && seen.add(ev.id))
+      .sort((a, b) => new Date(a.start?.dateTime || a.start?.date) - new Date(b.start?.dateTime || b.start?.date));
+  }
+
+  function prefetchAdjacentWeeks(offset) {
+    if (!accessToken) return;
+    [offset - 1, offset + 1].forEach(o => {
+      if (calEventsCache.has(o) || calPrefetching.has(o)) return;
+      calPrefetching.add(o);
+      fetchWeekEvents(o)
+        .then(items => calEventsCache.set(o, items))
+        .catch(() => {})
+        .finally(() => calPrefetching.delete(o));
+    });
+  }
+
+  async function fetchEvents(shouldScroll = false, slideDir = null, force = false) {
+    if (!accessToken) return;
+    const seq = ++calFetchSeq;
+    const offset = calWeekOffset;
+    if (!force && calEventsCache.has(offset)) {
+      calEvents = calEventsCache.get(offset);
       calStatus.textContent = `${calEvents.length} event${calEvents.length !== 1 ? 's' : ''} this week`;
-      renderCalendar(shouldScroll);
+      renderCalendar(shouldScroll, slideDir);
+      prefetchAdjacentWeeks(offset);
+      return;
+    }
+    calStatus.textContent = 'Loading…';
+    try {
+      const items = await fetchWeekEvents(offset);
+      calEventsCache.set(offset, items);
+      if (seq !== calFetchSeq) return;
+      calEvents = items;
+      calStatus.textContent = `${calEvents.length} event${calEvents.length !== 1 ? 's' : ''} this week`;
+      renderCalendar(shouldScroll, slideDir);
+      prefetchAdjacentWeeks(offset);
     } catch (e) {
       if (e === 401 && tokenClient) { calStatus.textContent = 'Refreshing session…'; tokenClient.requestAccessToken({ prompt: '' }); }
       else calStatus.textContent = 'Failed to load events';
@@ -2059,7 +1999,7 @@
         calSignOutBtn.style.display = 'inline-block';
         calRefreshBtn.style.display = 'inline-block';
         await syncToGoogleDoc();
-        fetchEvents(true);
+        fetchEvents(true, null, true);
       }
     });
     if (safeStorageGet('wp-gcal')) { try { tokenClient.requestAccessToken({ prompt: 'none' }); } catch (e) {} }
@@ -2067,20 +2007,19 @@
   function handleSignIn() { if (!tokenClient) return; tokenClient.requestAccessToken({ prompt: '' }); }
   function handleSignOut() {
     if (accessToken) google.accounts.oauth2.revoke(accessToken, () => {});
-    accessToken = null; calEvents = []; safeStorageRemove('wp-gcal'); clearTimeout(tokenTimer);
+    accessToken = null; calEvents = []; calEventsCache.clear(); safeStorageRemove('wp-gcal'); clearTimeout(tokenTimer);
     calStatus.textContent = 'Not connected';
     calSignInBtn.style.display = 'inline-block'; calSignOutBtn.style.display = 'none'; calRefreshBtn.style.display = 'none';
     renderCalendar(false);
   }
   calSignInBtn.addEventListener('click', handleSignIn);
   calSignOutBtn.addEventListener('click', handleSignOut);
-  calRefreshBtn.addEventListener('click', async () => { await syncToGoogleDoc(); fetchEvents(false); });
+  calRefreshBtn.addEventListener('click', async () => { await syncToGoogleDoc(); fetchEvents(false, null, true); });
 
   // ─────────────────────────────────────────────
   // RENDER ROLES & OBJECTIVES
   // ─────────────────────────────────────────────
   function render(skipSave = false) {
-    if (taObserver) { taObserver.disconnect(); taObserver.observe(qotwTextarea); }
     rolesContainer.innerHTML = '';
 
     if (roles.length === 0) {
@@ -2182,6 +2121,7 @@
 
       function buildObjectiveRow(objData) {
         const inToday = dailyPlan.pickedIds.includes(objData.id);
+        const hasBlock = blocks.some(x => x.objId === objData.id);
         const swipeWrap = document.createElement('div');
         swipeWrap.className = 'objective-swipe-wrap' + (objData.done ? ' is-done' : '') + (inToday ? ' in-today' : '');
         swipeWrap.dataset.objId = objData.id;
@@ -2193,7 +2133,6 @@
         todayDot.className = 'today-dot-indicator';
         todayDot.setAttribute('aria-hidden', 'true');
 
-        // Tap anywhere on the objective row when in Selection Mode to toggle it in Today's plan
         row.addEventListener('click', e => {
           if (selectTodayMode) {
             e.preventDefault();
@@ -2230,12 +2169,10 @@
 
         ta.addEventListener('keydown', e => {
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); toggleDone(); return; }
-          if (e.altKey && e.code === 'KeyT') { e.preventDefault(); toggleObjectiveInToday(objData.id, false); return; }
-          if (e.altKey && e.code === 'KeyB') { e.preventDefault(); scheduleObjectiveBlock(objData.id); return; }
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             const ci = role.objectives.findIndex(o => o.id === objData.id);
-            const created = { id: uid(), text: '', done: false, effort: 'medium' };
+            const created = { id: uid(), text: '', done: false, effort: 'medium', carried: 0 };
             role.objectives.splice(ci + 1, 0, created);
             const newWrap = buildObjectiveRow(created);
             objList.insertBefore(newWrap, swipeWrap.nextSibling);
@@ -2267,16 +2204,15 @@
         todayBtn.className = 'drawer-btn today' + (inToday ? ' active' : '');
         todayBtn.textContent = inToday ? 'In Today' : '+ Today';
 
+        const blockBtn = document.createElement('button');
+        blockBtn.type = 'button';
+        blockBtn.className = 'drawer-btn block' + (hasBlock ? ' active' : '');
+        blockBtn.textContent = hasBlock ? 'Blocked' : 'Block time';
+
         const doneBtn = document.createElement('button');
         doneBtn.type = 'button';
         doneBtn.className = 'drawer-btn done' + (objData.done ? ' active' : '');
         doneBtn.textContent = objData.done ? 'Undo' : 'Done';
-
-        const blockBtn = document.createElement('button');
-        blockBtn.type = 'button';
-        const hasBlock = blocks.some(b => b.objId === objData.id);
-        blockBtn.className = 'drawer-btn block' + (hasBlock ? ' active' : '');
-        blockBtn.textContent = hasBlock ? 'Blocked' : 'Block time';
 
         const drawerDelBtn = document.createElement('button');
         drawerDelBtn.type = 'button';
@@ -2319,13 +2255,18 @@
           swipeWrap.classList.remove('menu-open');
           row.style.transform = 'translateX(0)';
         });
+        blockBtn.addEventListener('click', e => {
+          e.stopPropagation();
+          scheduleObjectiveBlock(objData.id);
+          swipeWrap.classList.remove('menu-open');
+          row.style.transform = 'translateX(0)';
+        });
         doneBtn.addEventListener('click', e => { e.stopPropagation(); toggleDone(); });
-        blockBtn.addEventListener('click', e => { e.stopPropagation(); scheduleObjectiveBlock(objData.id); swipeWrap.classList.remove('menu-open'); row.style.transform = 'translateX(0)'; });
         drawerDelBtn.addEventListener('click', e => { e.stopPropagation(); deleteObjective(); });
 
         drawer.appendChild(todayBtn);
-        drawer.appendChild(doneBtn);
         drawer.appendChild(blockBtn);
+        drawer.appendChild(doneBtn);
         drawer.appendChild(drawerDelBtn);
         actionsZone.appendChild(moreHint);
         actionsZone.appendChild(drawer);
@@ -2394,14 +2335,6 @@
 
         row.appendChild(todayDot);
         row.appendChild(ta);
-        if (taObserver) taObserver.observe(ta);
-        if (objData.carried > 0) {
-          const tag = document.createElement('span');
-          tag.className = 'carry-tag' + (objData.carried >= 3 ? ' stale' : '');
-          tag.textContent = `↻${objData.carried}w`;
-          tag.title = `Carried over ${objData.carried} week${objData.carried > 1 ? 's' : ''}`;
-          row.appendChild(tag);
-        }
         row.appendChild(actionsZone);
         swipeWrap.appendChild(row);
         return swipeWrap;
@@ -2414,7 +2347,7 @@
       addObjBtn.type = 'button';
       addObjBtn.textContent = '+ objective';
       addObjBtn.addEventListener('click', () => {
-        const created = { id: uid(), text: '', done: false, effort: 'medium' };
+        const created = { id: uid(), text: '', done: false, effort: 'medium', carried: 0 };
         role.objectives.push(created);
         const newWrap = buildObjectiveRow(created);
         objList.appendChild(newWrap);
@@ -2459,43 +2392,12 @@
   });
 
   // ─────────────────────────────────────────────
-  // WEEK ROLLOVER & HISTORY
+  // DAILY PLAN PROMPT, WEEK ROLLOVER & HISTORY
   // ─────────────────────────────────────────────
   planBanner = document.createElement('div');
   planBanner.className = 'week-banner plan-banner';
   planBanner.hidden = true;
   rolesContainer.before(planBanner);
-
-  function setupPlanPrompt() {
-    const today = todayKey();
-    const carry = dailyPlan.carryover.length;
-    const open = roles.reduce((n, r) => n + r.objectives.filter(o => o.text.trim() && !o.done).length, 0);
-    if (dailyPlan.promptedDate === today || getTodayItems().length > 0 || (!carry && !open)) { planBanner.hidden = true; return; }
-    planBanner.hidden = false; planBanner.innerHTML = '';
-    const msg = document.createElement('span');
-    msg.textContent = `Plan today? ${carry ? carry + ' carried over · ' : ''}${open} open objective${open !== 1 ? 's' : ''}`;
-    const go = document.createElement('button'); go.type = 'button'; go.className = 'primary'; go.textContent = 'Plan Today';
-    const later = document.createElement('button'); later.type = 'button'; later.textContent = 'Skip today';
-    const dismiss = () => { dailyPlan.promptedDate = today; planBanner.hidden = true; scheduleSave(); };
-    go.onclick = () => { dismiss(); openDailyDrawer(); };
-    later.onclick = dismiss;
-    planBanner.append(msg, go, later);
-  }
-
-  function scheduleMidnight() {
-    clearTimeout(midnightTimer);
-    const n = new Date();
-    midnightTimer = setTimeout(onResume, new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 0, 0, 5) - n);
-  }
-  function onResume() {
-    if (checkDailyRollover(true)) { render(true); if (dailyOpen) renderDailyDrawer(); }
-    setupWeek();
-    setupPlanPrompt();
-    pullIfNewer();
-    scheduleMidnight();
-  }
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') onResume(); });
-  window.addEventListener('focus', () => onResume());
 
   const weekBanner = document.createElement('div');
   weekBanner.className = 'week-banner';
@@ -2505,6 +2407,58 @@
   const historyEl = document.createElement('details');
   historyEl.className = 'history';
   rolesContainer.after(historyEl);
+
+  function setupPlanPrompt() {
+    if (!planBanner) return;
+    const today = todayKey();
+    const items = getTodayItems();
+    const hasCarry = dailyPlan.carryover.length > 0;
+    if (items.length > 0 || dailyPlan.promptedDate === today || roles.length === 0) {
+      planBanner.hidden = true;
+      return;
+    }
+    planBanner.hidden = false;
+    planBanner.innerHTML = '';
+
+    const textWrap = document.createElement('div');
+    textWrap.className = 'plan-banner-text';
+    const title = document.createElement('div');
+    title.className = 'plan-banner-title';
+    title.textContent = hasCarry ? `Plan today · ${dailyPlan.carryover.length} unfinished` : 'Plan today';
+    const sub = document.createElement('div');
+    sub.className = 'plan-banner-sub';
+    sub.textContent = hasCarry
+      ? 'Review carried-over tasks or pick fresh objectives for today.'
+      : 'Pick a few objectives from your weekly roles to focus on today.';
+    textWrap.append(title, sub);
+
+    const actions = document.createElement('div');
+    actions.className = 'plan-banner-actions';
+
+    const goBtn = document.createElement('button');
+    goBtn.type = 'button';
+    goBtn.className = 'primary';
+    goBtn.textContent = hasCarry ? 'Open Today' : 'Pick objectives';
+    goBtn.onclick = () => {
+      dailyPlan.promptedDate = today;
+      planBanner.hidden = true;
+      scheduleSave();
+      if (hasCarry) openDailyDrawer();
+      else setSelectTodayMode(true);
+    };
+
+    const laterBtn = document.createElement('button');
+    laterBtn.type = 'button';
+    laterBtn.textContent = 'Later';
+    laterBtn.onclick = () => {
+      dailyPlan.promptedDate = today;
+      planBanner.hidden = true;
+      scheduleSave();
+    };
+
+    actions.append(goBtn, laterBtn);
+    planBanner.append(textWrap, actions);
+  }
 
   function weekKey() {
     const d = getWeekBounds(0).sunday;
@@ -2540,8 +2494,7 @@
   function setupWeek() {
     const cur = weekKey();
     renderHistory();
-    if (dismissedWeek === cur) { weekBanner.hidden = true; return; }
-    if (!weekStart || weekStart === cur) {
+    if (!weekStart || weekStart === cur || dismissedWeek === cur) {
       if (!weekStart) { weekStart = cur; scheduleSave(); }
       weekBanner.hidden = true;
       return;
@@ -2567,10 +2520,14 @@
     no.textContent = 'Not now';
     no.onclick = () => { dismissedWeek = cur; weekBanner.hidden = true; };
     go.onclick = () => {
-      const snap = JSON.stringify({ roles, qotw, archive, weekStart, pickedIds: dailyPlan.pickedIds.slice() });
+      const snap = JSON.stringify({ roles, qotw, archive, weekStart, dailyPlan, blocks });
       archive = archive.concat({ week: weekStart, idea: qotw.trim(), items: done }).slice(-12);
-      roles.forEach(r => { r.objectives = r.objectives.filter(o => !o.done); r.objectives.forEach(o => { if (o.text.trim()) o.carried = (o.carried || 0) + 1; }); });
+      roles.forEach(r => {
+        r.objectives = r.objectives.filter(o => !o.done);
+        r.objectives.forEach(o => { o.carried = (o.carried || 0) + 1; });
+      });
       dailyPlan.pickedIds = dailyPlan.pickedIds.filter(id => !!findWeeklyObjective(id));
+      blocks = blocks.filter(b => !!findWeeklyObjective(b.objId));
       qotw = '';
       restoreQotw('');
       weekStart = cur;
@@ -2584,7 +2541,8 @@
           roles = o.roles;
           archive = o.archive;
           weekStart = o.weekStart;
-          dailyPlan.pickedIds = Array.from(new Set(dailyPlan.pickedIds.concat(o.pickedIds || [])));
+          dailyPlan = normalizeDailyPlan(o.dailyPlan);
+          blocks = normalizeBlocks(o.blocks);
           restoreQotw(o.qotw);
           render();
           renderHistory();
@@ -2605,31 +2563,61 @@
 
     const session = await ensureSession();
     if (!session) cloudSignInBtn.style.display = 'inline-block';
-    else {                                   // scope on-device data to the signed-in account
-      storageKey = STORAGE_KEY + ':' + session.user.id;
-      const legacy = safeStorageGet(STORAGE_KEY);
-      if (legacy && !safeStorageGet(storageKey)) safeStorageSet(storageKey, legacy);
-      safeStorageRemove(STORAGE_KEY);
-    }
 
     let savedWallpaper = null;
     try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
 
     const saved = await loadStateFromCloud();
-    if (saved) applyState(saved);
-    else {
-      roles = [];
-      dailyPlan = normalizeDailyPlan({ date: todayKey(), pickedIds: [], adHoc: [], carryover: [] });
+    if (saved) {
+      roles = normalizeRoles(saved.roles);
+      archive = Array.isArray(saved.archive) ? saved.archive : [];
+      weekStart = saved.weekStart || null;
+      dailyPlan = normalizeDailyPlan(saved.dailyPlan);
+      blocks = normalizeBlocks(saved.blocks);
+      baseState = saved;
+      if (typeof saved.bgIdx === 'number' && BG_OPTIONS[saved.bgIdx]) currentBgIdx = saved.bgIdx;
+      applyTheme(saved.theme === 'dark' ? 'dark' : 'light', false);
+      if (savedWallpaper?.dataUrl) {
+        applyWallpaper(savedWallpaper.dataUrl, savedWallpaper.filename || 'wallpaper', false);
+      } else {
+        applyBackground(currentBgIdx, false);
+      }
+      restoreQotw(saved.qotw || '');
+    } else {
+      const sample1 = { id: uid(), text: 'Code two-level Hamiltonian and solve', done: false, effort: 'deep', carried: 0 };
+      const sample2 = { id: uid(), text: '1D Discretized Hamiltonian and solve', done: true, effort: 'deep', carried: 0 };
+      const sample3 = { id: uid(), text: 'Compare energies', done: false, effort: 'medium', carried: 0 };
+      roles = [
+        {
+          id: uid(),
+          name: 'Electronic Simulations',
+          colorIdx: 0,
+          objectives: [sample1, sample2, sample3]
+        },
+        {
+          id: uid(),
+          name: 'Weekly Planner',
+          colorIdx: 1,
+          objectives: [
+            { id: uid(), text: 'Tap bottom-left check icon to pick tasks for Today', done: false, effort: 'light', carried: 0 },
+            { id: uid(), text: 'Open Today to bucket work into Deep / Med / Light', done: false, effort: 'medium', carried: 0 }
+          ]
+        }
+      ];
+      dailyPlan = normalizeDailyPlan({ date: todayKey(), pickedIds: [sample1.id, sample3.id], adHoc: [], carryover: [] });
       blocks = [];
       applyTheme('light', false);
+      if (savedWallpaper?.dataUrl) {
+        applyWallpaper(savedWallpaper.dataUrl, savedWallpaper.filename || 'wallpaper', false);
+      } else {
+        applyBackground(currentBgIdx, false);
+      }
       restoreQotw('');
     }
-    if (savedWallpaper?.dataUrl) applyWallpaper(savedWallpaper.dataUrl, savedWallpaper.filename || 'wallpaper', false);
 
     const rolled = checkDailyRollover(false);
     render(true);
     setupWeek();
     setupPlanPrompt();
-    scheduleMidnight();
     if (pushAfterLoad || rolled) scheduleSave();
   })();
