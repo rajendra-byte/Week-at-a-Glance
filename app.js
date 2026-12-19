@@ -2616,17 +2616,17 @@
     try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
 
     const saved = await loadStateFromCloud();
-     if (saved) applyState(saved);
-     else {
-       roles = [];
-       dailyPlan = normalizeDailyPlan({ date: todayKey(), pickedIds: [], adHoc: [], carryover: [] });
-       blocks = [];
-       applyTheme('light', false);
-       restoreQotw('');
-     }
+    if (saved) applyState(saved);
+    else {
+      roles = [];
+      dailyPlan = normalizeDailyPlan({ date: todayKey(), pickedIds: [], adHoc: [], carryover: [] });
+      blocks = [];
+      applyTheme('light', false);
+      restoreQotw('');
+    }
     if (savedWallpaper?.dataUrl) applyWallpaper(savedWallpaper.dataUrl, savedWallpaper.filename || 'wallpaper', false);
 
-        const rolled = checkDailyRollover(false);
+    const rolled = checkDailyRollover(false);
     render(true);
     setupWeek();
     setupPlanPrompt();
