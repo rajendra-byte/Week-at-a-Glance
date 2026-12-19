@@ -2616,22 +2616,14 @@
     try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
 
     const saved = await loadStateFromCloud();
-    if (saved) applyState(saved);
-    else {
-      const sample1 = { id: uid(), text: 'Draft the outline', done: false, effort: 'deep', carried: 0 };
-      const sample3 = { id: uid(), text: 'Review and revise', done: false, effort: 'medium', carried: 0 };
-      roles = [
-        { id: uid(), name: 'Project Alpha', colorIdx: 0, objectives: [sample1, { id: uid(), text: 'Gather references', done: true, effort: 'deep', carried: 0 }, sample3] },
-        { id: uid(), name: 'Getting Started', colorIdx: 1, objectives: [
-          { id: uid(), text: 'Open an objective\'s ⋯ menu: + Today, Block time, Done', done: false, effort: 'light', carried: 0 },
-          { id: uid(), text: 'Open Today to bucket work into Deep / Med / Light', done: false, effort: 'medium', carried: 0 }
-        ] }
-      ];
-      dailyPlan = normalizeDailyPlan({ date: todayKey(), pickedIds: [sample1.id, sample3.id], adHoc: [], carryover: [] });
-      blocks = [];
-      applyTheme('light', false);
-      restoreQotw('');
-    }
+     if (saved) applyState(saved);
+     else {
+       roles = [];
+       dailyPlan = normalizeDailyPlan({ date: todayKey(), pickedIds: [], adHoc: [], carryover: [] });
+       blocks = [];
+       applyTheme('light', false);
+       restoreQotw('');
+     }
     if (savedWallpaper?.dataUrl) applyWallpaper(savedWallpaper.dataUrl, savedWallpaper.filename || 'wallpaper', false);
 
         const rolled = checkDailyRollover(false);
