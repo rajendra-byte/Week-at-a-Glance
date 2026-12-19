@@ -184,7 +184,9 @@
       overflow: hidden;
       transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
     }
-    .bg-fab:hover { transform: scale(1.07); border-color: var(--accent); }
+    @media (hover: hover) and (pointer: fine) {
+      .bg-fab:hover { transform: scale(1.07); border-color: var(--accent); }
+    }
     .bg-fab:active { transform: scale(0.97); }
     .bg-fab-swatch {
       width: 100%;
@@ -317,7 +319,9 @@
       justify-content: center;
       transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
     }
-    .daily-fab-select:hover { transform: scale(1.07); border-color: var(--accent); color: var(--text); }
+    @media (hover: hover) and (pointer: fine) {
+      .daily-fab-select:hover { transform: scale(1.07); border-color: var(--accent); color: var(--text); }
+    }
     .daily-fab-select:active { transform: scale(0.97); }
     .daily-fab-select.active {
       background: var(--accent);
@@ -344,7 +348,9 @@
       position: relative;
       transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease;
     }
-    .daily-fab-open:hover { transform: translateY(-2px); border-color: var(--accent); }
+    @media (hover: hover) and (pointer: fine) {
+      .daily-fab-open:hover { transform: translateY(-2px); border-color: var(--accent); }
+    }
     .daily-fab-open:active { transform: scale(0.98); }
     .daily-fab-count {
       background: var(--accent-soft);
@@ -369,14 +375,14 @@
       display: none;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
       padding: 10px 40px;
       background: var(--accent);
       color: #e6f7ef;
       border-bottom: 1px solid rgba(255,255,255,0.12);
       position: sticky;
-      top: 63px;
+      top: var(--header-h, 63px);
       z-index: 45;
       animation: modalIn 0.18s ease;
     }
@@ -386,9 +392,20 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      min-width: 0;
     }
     .select-mode-text strong { font-weight: 600; }
-    .select-mode-actions { display: flex; align-items: center; gap: 8px; }
+    .select-mode-mobile-label { display: none; font-weight: 600; }
+    .select-mode-count-pill {
+      background: rgba(255,255,255,0.18);
+      color: #ffffff;
+      border-radius: 999px;
+      padding: 2px 9px;
+      font-size: 11px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .select-mode-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
     .select-bar-btn {
       border-radius: 999px;
       padding: 5px 14px;
@@ -400,6 +417,7 @@
       background: rgba(255,255,255,0.12);
       color: #ffffff;
       transition: background 0.15s;
+      white-space: nowrap;
     }
     .select-bar-btn:hover { background: rgba(255,255,255,0.22); }
     .select-bar-btn.solid {
@@ -411,28 +429,30 @@
 
     body.select-today-mode .objective-row {
       cursor: pointer;
-      padding-left: 34px;
+      padding-left: 28px;
     }
     body.select-today-mode .objective-textarea {
       pointer-events: none;
       user-select: none;
+      padding-left: 4px;
+      padding-right: 10px;
     }
-    body.select-today-mode .objective-drawer,
+    body.select-today-mode .objective-actions-zone,
     body.select-today-mode .add-objective-btn {
       display: none;
     }
     body.select-today-mode .objective-row::before {
       content: '';
       position: absolute;
-      left: 11px;
+      left: 9px;
       top: 50%;
       transform: translateY(-50%);
-      width: 16px;
-      height: 16px;
+      width: 14px;
+      height: 14px;
       border-radius: 50%;
       border: 1.5px solid var(--text-muted);
       background: var(--surface);
-      transition: all 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease;
     }
     body.select-today-mode .objective-swipe-wrap.in-today .objective-row {
       border-color: var(--accent);
@@ -444,7 +464,7 @@
       border-color: var(--accent);
       content: '✓';
       color: #ffffff;
-      font-size: 10px;
+      font-size: 9px;
       font-weight: 700;
       display: flex;
       align-items: center;
@@ -467,7 +487,7 @@
       transition: opacity 0.15s;
     }
     .objective-swipe-wrap.in-today .today-dot-indicator { opacity: 0.9; }
-    body.select-today-mode .today-dot-indicator { opacity: 0; }
+    body.select-today-mode .today-dot-indicator { display: none; }
 
     /* ── HEADER ── */
     header {
@@ -559,6 +579,16 @@
       transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
     }
     .daily-drawer.open { transform: translateX(0); }
+    .daily-drawer.dragging-sheet { transition: none; }
+
+    .daily-grab-area {
+      display: none;
+      justify-content: center;
+      padding: 10px 0 4px;
+      cursor: grab;
+      touch-action: none;
+      flex-shrink: 0;
+    }
 
     .daily-header {
       padding: 18px 20px 14px;
@@ -697,7 +727,15 @@
       text-align: center;
     }
 
+    .daily-swipe-wrap {
+      position: relative;
+      border-radius: 14px;
+      overflow: hidden;
+      touch-action: pan-y;
+    }
     .daily-item {
+      position: relative;
+      z-index: 1;
       display: flex;
       align-items: flex-start;
       gap: 10px;
@@ -705,13 +743,37 @@
       background: var(--obj-bg);
       border: 1px solid var(--obj-border);
       border-radius: 14px;
-      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+      transform: translateX(0);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background 0.15s, border-color 0.15s, opacity 0.15s;
     }
+    .daily-swipe-wrap.dragging .daily-item { transition: none; }
     .daily-item.is-done {
       background: var(--obj-done-bg);
       border-color: var(--border);
       opacity: 0.72;
     }
+    .daily-swipe-actions {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 0 10px 0 22px;
+      background: linear-gradient(90deg, var(--drawer-fade) 0%, var(--drawer-bg) 28%, var(--drawer-bg) 100%);
+      transform: translateX(100%);
+      opacity: 0;
+      pointer-events: none;
+      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
+      z-index: 2;
+    }
+    .daily-swipe-wrap.menu-open .daily-swipe-actions {
+      transform: translateX(0);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
     .daily-check {
       width: 19px;
       height: 19px;
@@ -1129,7 +1191,7 @@
     .options-menu-item.danger:hover { background: var(--danger-hover-bg); }
     button.options-menu-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; }
 
-    /* ── OBJECTIVES (Solid pill + sliding right overlay drawer + mobile swipe) ── */
+    /* ── OBJECTIVES (Solid pill + compact right-edge hover trigger + mobile swipe) ── */
     .objectives-list { display: flex; flex-direction: column; gap: 7px; }
 
     .objective-swipe-wrap {
@@ -1172,7 +1234,7 @@
       flex: 1;
       background: transparent;
       border: none;
-      padding: 8px 14px;
+      padding: 8px 26px 8px 14px;
       font-family: 'DM Sans', sans-serif;
       font-size: 13px;
       color: var(--text);
@@ -1184,6 +1246,40 @@
       width: 100%;
     }
     .objective-textarea::placeholder { color: var(--text-light); }
+
+    /* Compact right-edge hover zone so editing the end of a line is never blocked */
+    .objective-actions-zone {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      width: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 2;
+    }
+    .objective-more-hint {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: var(--text-light);
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity 0.15s, color 0.15s, background 0.15s;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .objective-row:hover .objective-more-hint { opacity: 0.75; }
+      .objective-actions-zone:hover .objective-more-hint { opacity: 0; pointer-events: none; }
+    }
+    .objective-row:has(.objective-textarea:focus) .objective-more-hint { opacity: 0; pointer-events: none; }
 
     .objective-drawer {
       position: absolute;
@@ -1199,16 +1295,22 @@
       opacity: 0;
       pointer-events: none;
       transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
-      z-index: 2;
+      z-index: 3;
     }
-    .objective-row:hover .objective-drawer,
+    @media (hover: hover) and (pointer: fine) {
+      .objective-actions-zone:hover .objective-drawer {
+        transform: translateX(0);
+        opacity: 1;
+        pointer-events: auto;
+      }
+    }
     .objective-swipe-wrap.menu-open .objective-drawer {
       transform: translateX(0);
       opacity: 1;
       pointer-events: auto;
     }
     .objective-row:has(.objective-textarea:focus) .objective-drawer,
-    .objective-row:has(.objective-textarea:focus):hover .objective-drawer {
+    .objective-row:has(.objective-textarea:focus) .objective-actions-zone:hover .objective-drawer {
       transform: translateX(100%);
       opacity: 0;
       pointer-events: none;
@@ -1340,8 +1442,13 @@
 
     @media (max-width: 640px) {
       header, .qotw-bar, .select-mode-bar { padding-left: 14px; padding-right: 14px; }
+      .select-mode-bar { padding-top: 8px; padding-bottom: 8px; flex-wrap: nowrap; gap: 8px; }
+      .select-mode-desktop-label { display: none; }
+      .select-mode-mobile-label { display: inline; font-size: 12px; white-space: nowrap; }
+      .select-bar-btn { padding: 5px 10px; font-size: 11px; }
       main { padding: 20px 14px 86px; width: 100%; }
       .roles-grid { column-count: 1; column-width: auto; }
+      .objective-textarea { padding-right: 14px; }
       .objective-textarea, .modal-input, .qotw-textarea, .daily-quick-input { font-size: 16px; }
       .title { font-size: 17px; }
       .sync-badge { display: none; }
@@ -1360,6 +1467,9 @@
         transform: translateY(104%);
       }
       .daily-drawer.open { transform: translateY(0); }
+      .daily-grab-area { display: flex; }
+      .daily-header { padding-top: 6px; touch-action: none; }
+      .daily-item .daily-remove-btn { display: none; }
       /* Mobile Calendar Bottom Sheet: single-day swipe view */
       .cal-sheet { width: 100vw; height: 88vh; border-radius: 22px 22px 0 0; }
       .cal-sheet-header { padding: 6px 14px 10px; gap: 6px; }
@@ -1374,17 +1484,7 @@
       .cal-allday-bar { grid-template-columns: 48px minmax(0, 1fr); padding: 6px 10px 6px 4px; }
       .cal-grid-inner { grid-template-columns: 48px minmax(0, 1fr); padding: 0 10px 24px 4px; }
       .cal-hour-label { font-size: 9px; padding-right: 6px; }
-      /* On touch screens, keep the overlay drawer hidden unless explicitly opened via swipe */
-      .objective-row:hover .objective-drawer {
-        transform: translateX(100%);
-        opacity: 0;
-        pointer-events: none;
-      }
-      .objective-swipe-wrap.menu-open .objective-drawer {
-        transform: translateX(0);
-        opacity: 1;
-        pointer-events: auto;
-      }
+      .objective-more-hint { display: none; }
     }
   </style>
 </head>
@@ -1395,7 +1495,7 @@
 <div class="shell">
 
   <!-- HEADER -->
-  <header>
+  <header id="appHeader">
     <div class="header-left">
       <div class="title">Weekly Planner</div>
       <span class="sync-badge" id="syncBadge">Syncing…</span>
@@ -1410,11 +1510,12 @@
   <!-- SELECTION MODE BANNER (shown when picking weekly objectives for Today) -->
   <div class="select-mode-bar" id="selectModeBar" role="region" aria-label="Daily selection mode">
     <div class="select-mode-text">
-      <span><strong>Plan Today:</strong> Tap weekly objectives to add or remove</span>
-      <span id="selectModeCount"></span>
+      <span class="select-mode-desktop-label"><strong>Plan Today:</strong> Tap weekly objectives to add or remove</span>
+      <span class="select-mode-mobile-label">Tap to pick</span>
+      <span class="select-mode-count-pill" id="selectModeCount">0 selected</span>
     </div>
     <div class="select-mode-actions">
-      <button class="select-bar-btn solid" id="selectModeOpenDaily" type="button">Open Daily Plan</button>
+      <button class="select-bar-btn solid" id="selectModeOpenDaily" type="button">Open Plan</button>
       <button class="select-bar-btn" id="selectModeDone" type="button">Done</button>
     </div>
   </div>
@@ -1476,7 +1577,10 @@
 <!-- DAILY PLANNER DRAWER -->
 <div class="daily-backdrop" id="dailyBackdrop"></div>
 <aside class="daily-drawer" id="dailyDrawer" aria-label="Daily Planner">
-  <div class="daily-header">
+  <div class="daily-grab-area" id="dailyGrabArea" title="Drag down to close">
+    <div class="cal-grab-handle"></div>
+  </div>
+  <div class="daily-header" id="dailyHeader">
     <div class="daily-header-left">
       <div class="daily-title-row">
         <div class="daily-title">Daily Plan</div>
@@ -1649,6 +1753,7 @@
   // ─────────────────────────────────────────────
   // DOM REFS
   // ─────────────────────────────────────────────
+  const appHeader           = document.getElementById('appHeader');
   const syncBadge           = document.getElementById('syncBadge');
   const rolesContainer      = document.getElementById('rolesContainer');
   const addRoleButton       = document.getElementById('addRoleButton');
@@ -1681,6 +1786,8 @@
   const selectModeDone      = document.getElementById('selectModeDone');
   const dailyBackdrop       = document.getElementById('dailyBackdrop');
   const dailyDrawer         = document.getElementById('dailyDrawer');
+  const dailyGrabArea       = document.getElementById('dailyGrabArea');
+  const dailyHeader         = document.getElementById('dailyHeader');
   const dailyProgressPill   = document.getElementById('dailyProgressPill');
   const dailyDateSub        = document.getElementById('dailyDateSub');
   const dailyPickWeeklyBtn  = document.getElementById('dailyPickWeeklyBtn');
@@ -1717,6 +1824,11 @@
   const calSignInBtn        = document.getElementById('calSignInBtn');
   const calSignOutBtn       = document.getElementById('calSignOutBtn');
   const calRefreshBtn       = document.getElementById('calRefreshBtn');
+
+  function syncHeaderHeight() {
+    if (!appHeader) return;
+    document.documentElement.style.setProperty('--header-h', `${appHeader.offsetHeight}px`);
+  }
 
   function showToast(msg, action) {
     toastEl.textContent = msg;
@@ -1914,14 +2026,16 @@
   function closeAllMenus() { document.querySelectorAll('.options-menu.open').forEach(m => m.classList.remove('open')); }
   function closeAllPopovers() { bgPickerPopover.classList.remove('open'); }
   function closeAllSwipeMenus(exceptWrap = null) {
-    document.querySelectorAll('.objective-swipe-wrap.menu-open').forEach(w => {
+    document.querySelectorAll('.objective-swipe-wrap.menu-open, .daily-swipe-wrap.menu-open').forEach(w => {
       if (w === exceptWrap) return;
       w.classList.remove('menu-open');
-      const r = w.querySelector('.objective-row');
+      const r = w.querySelector('.objective-row, .daily-item');
       if (r) r.style.transform = 'translateX(0)';
     });
   }
   document.addEventListener('click', () => { closeAllMenus(); closeAllPopovers(); closeAllSwipeMenus(); });
+  window.addEventListener('scroll', () => closeAllSwipeMenus(), { passive: true });
+  dailyBody.addEventListener('scroll', () => closeAllSwipeMenus(), { passive: true });
 
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
@@ -1934,6 +2048,79 @@
     if (calOpen) { closeCalSheet(); return; }
     if (selectTodayMode) { setSelectTodayMode(false); }
   });
+
+  // Reusable drag-down-to-close helper for bottom sheets (Calendar + Mobile Daily Plan)
+  function attachSheetDragClose({ sheetEl, backdropEl, handles, isOpen, onClose, xOffset = '0px', onlyMobile = false }) {
+    let startY = 0, deltaY = 0, startTime = 0, dragging = false;
+
+    function canDrag() {
+      return isOpen() && (!onlyMobile || isMobileCal());
+    }
+    function onStart(clientY, target) {
+      if (!canDrag()) return false;
+      if (target && target.closest('button, a, input, textarea')) return false;
+      dragging = true;
+      startY = clientY;
+      deltaY = 0;
+      startTime = Date.now();
+      sheetEl.classList.add('dragging-sheet');
+      backdropEl.style.transition = 'none';
+      return true;
+    }
+    function onMove(clientY) {
+      if (!dragging) return;
+      const dy = Math.max(0, clientY - startY);
+      deltaY = dy;
+      sheetEl.style.transform = xOffset === '0px'
+        ? `translateY(${dy}px)`
+        : `translate(${xOffset}, ${dy}px)`;
+      const progress = Math.min(1, dy / 340);
+      backdropEl.style.opacity = String(1 - progress * 0.85);
+    }
+    function onEnd() {
+      if (!dragging) return;
+      dragging = false;
+      sheetEl.classList.remove('dragging-sheet');
+      backdropEl.style.transition = '';
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = deltaY / elapsed;
+      if (deltaY > 110 || (deltaY > 40 && velocity > 0.55)) {
+        onClose();
+      } else {
+        sheetEl.style.transform = '';
+        backdropEl.style.opacity = '';
+      }
+      deltaY = 0;
+    }
+
+    handles.forEach(handle => {
+      if (!handle) return;
+      handle.addEventListener('touchstart', e => {
+        if (e.touches.length !== 1) return;
+        onStart(e.touches[0].clientY, e.target);
+      }, { passive: true });
+      handle.addEventListener('touchmove', e => {
+        if (!dragging || e.touches.length !== 1) return;
+        e.preventDefault();
+        onMove(e.touches[0].clientY);
+      }, { passive: false });
+      handle.addEventListener('touchend', onEnd);
+      handle.addEventListener('touchcancel', onEnd);
+
+      handle.addEventListener('mousedown', e => {
+        if (e.button !== 0) return;
+        if (!onStart(e.clientY, e.target)) return;
+        const moveHandler = ev => onMove(ev.clientY);
+        const upHandler = () => {
+          onEnd();
+          document.removeEventListener('mousemove', moveHandler);
+          document.removeEventListener('mouseup', upHandler);
+        };
+        document.addEventListener('mousemove', moveHandler);
+        document.addEventListener('mouseup', upHandler);
+      });
+    });
+  }
 
   // ─────────────────────────────────────────────
   // DATA NORMALIZATION
@@ -2093,7 +2280,8 @@
     dailyProgressPill.textContent = `${done} / ${total} done`;
     dailyCarryoverDot.classList.toggle('visible', dailyPlan.carryover.length > 0);
     if (selectModeCount) {
-      selectModeCount.textContent = `(${dailyPlan.pickedIds.filter(id => !!findWeeklyObjective(id)).length} selected)`;
+      const pickedCount = dailyPlan.pickedIds.filter(id => !!findWeeklyObjective(id)).length;
+      selectModeCount.textContent = `${pickedCount} selected`;
     }
   }
 
@@ -2138,12 +2326,19 @@
     saveNow();
   }
 
+  function resizeAllObjectiveTextareas() {
+    requestAnimationFrame(() => {
+      rolesContainer.querySelectorAll('.objective-textarea').forEach(ta => autoResize(ta));
+    });
+  }
+
   function setSelectTodayMode(active) {
     selectTodayMode = Boolean(active);
     document.body.classList.toggle('select-today-mode', selectTodayMode);
     dailySelectFab.classList.toggle('active', selectTodayMode);
     dailySelectFab.setAttribute('aria-pressed', String(selectTodayMode));
     if (selectTodayMode) {
+      syncHeaderHeight();
       if (dailyOpen) closeDailyDrawer();
       if (calOpen) closeCalSheet();
       closeAllMenus();
@@ -2152,8 +2347,11 @@
       if (document.activeElement && document.activeElement.tagName === 'TEXTAREA') {
         document.activeElement.blur();
       }
+    } else {
+      dailySelectFab.blur();
     }
     updateDailyBadges();
+    resizeAllObjectiveTextareas();
   }
 
   function openDailyDrawer() {
@@ -2162,7 +2360,12 @@
     if (calOpen) closeCalSheet();
     closeAllMenus();
     closeAllPopovers();
+    closeAllSwipeMenus();
     dailyOpen = true;
+    dailyDrawer.classList.remove('dragging-sheet');
+    dailyDrawer.style.transform = '';
+    dailyBackdrop.style.transition = '';
+    dailyBackdrop.style.opacity = '';
     dailyDrawer.classList.add('open');
     dailyBackdrop.classList.add('open');
     renderDailyDrawer();
@@ -2170,8 +2373,13 @@
 
   function closeDailyDrawer() {
     dailyOpen = false;
+    dailyDrawer.classList.remove('dragging-sheet');
+    dailyDrawer.style.transform = '';
+    dailyBackdrop.style.transition = '';
+    dailyBackdrop.style.opacity = '';
     dailyDrawer.classList.remove('open');
     dailyBackdrop.classList.remove('open');
+    closeAllSwipeMenus();
   }
 
   function rollCarryoverItemToToday(carryId) {
@@ -2368,28 +2576,62 @@
         list.appendChild(placeholder);
       } else {
         bucketItems.forEach(item => {
+          const swipeWrap = document.createElement('div');
+          swipeWrap.className = 'daily-swipe-wrap';
+
           const row = document.createElement('div');
           row.className = 'daily-item' + (item.done ? ' is-done' : '');
+
+          function toggleItemDone() {
+            let nextDone = !item.done;
+            if (item.sourceType === 'weekly') {
+              const found = findWeeklyObjective(item.id);
+              if (!found) return;
+              found.obj.done = !found.obj.done;
+              nextDone = found.obj.done;
+              syncWeeklyRowUI(item.id);
+            } else {
+              const ad = dailyPlan.adHoc.find(a => a.id === item.id);
+              if (ad) {
+                ad.done = !ad.done;
+                nextDone = ad.done;
+              }
+            }
+            updateDailyBadges();
+            renderDailyDrawer();
+            showToast(nextDone ? 'Task completed' : 'Marked active');
+            saveNow();
+          }
+
+          function removeItem() {
+            if (item.sourceType === 'weekly') {
+              toggleObjectiveInToday(item.id, false);
+            } else {
+              const idx = dailyPlan.adHoc.findIndex(a => a.id === item.id);
+              if (idx >= 0) {
+                const gone = dailyPlan.adHoc.splice(idx, 1)[0];
+                updateDailyBadges();
+                renderDailyDrawer();
+                saveNow();
+                showToast('One-off task deleted', {
+                  label: 'Undo',
+                  fn: () => {
+                    dailyPlan.adHoc.splice(Math.min(idx, dailyPlan.adHoc.length), 0, gone);
+                    updateDailyBadges();
+                    renderDailyDrawer();
+                    saveNow();
+                  }
+                });
+              }
+            }
+          }
 
           const check = document.createElement('button');
           check.type = 'button';
           check.className = 'daily-check';
           check.setAttribute('aria-label', item.done ? 'Mark incomplete' : 'Mark complete');
           check.textContent = item.done ? '✓' : '';
-          check.addEventListener('click', () => {
-            if (item.sourceType === 'weekly') {
-              const found = findWeeklyObjective(item.id);
-              if (!found) return;
-              found.obj.done = !found.obj.done;
-              syncWeeklyRowUI(item.id);
-            } else {
-              const ad = dailyPlan.adHoc.find(a => a.id === item.id);
-              if (ad) ad.done = !ad.done;
-            }
-            updateDailyBadges();
-            renderDailyDrawer();
-            saveNow();
-          });
+          check.addEventListener('click', e => { e.stopPropagation(); toggleItemDone(); });
 
           const content = document.createElement('div');
           content.className = 'daily-item-content';
@@ -2412,7 +2654,8 @@
           effortBtn.className = `effort-pill ${item.effort}`;
           effortBtn.textContent = EFFORT_META[item.effort].pill;
           effortBtn.title = 'Click to cycle effort: Deep → Med → Light';
-          effortBtn.addEventListener('click', () => {
+          effortBtn.addEventListener('click', e => {
+            e.stopPropagation();
             const next = nextEffort(item.effort);
             if (item.sourceType === 'weekly') {
               const found = findWeeklyObjective(item.id);
@@ -2431,32 +2674,94 @@
           remBtn.textContent = '×';
           remBtn.title = item.sourceType === 'weekly' ? 'Remove from Today (keeps on Weekly board)' : 'Delete one-off task';
           remBtn.setAttribute('aria-label', 'Remove from Today');
-          remBtn.addEventListener('click', () => {
-            if (item.sourceType === 'weekly') {
-              toggleObjectiveInToday(item.id, false);
-            } else {
-              const idx = dailyPlan.adHoc.findIndex(a => a.id === item.id);
-              if (idx >= 0) {
-                const gone = dailyPlan.adHoc.splice(idx, 1)[0];
-                updateDailyBadges();
-                renderDailyDrawer();
-                saveNow();
-                showToast('One-off task removed', {
-                  label: 'Undo',
-                  fn: () => {
-                    dailyPlan.adHoc.splice(Math.min(idx, dailyPlan.adHoc.length), 0, gone);
-                    updateDailyBadges();
-                    renderDailyDrawer();
-                    saveNow();
-                  }
-                });
-              }
-            }
-          });
+          remBtn.addEventListener('click', e => { e.stopPropagation(); removeItem(); });
 
           controls.append(effortBtn, remBtn);
           row.append(check, content, controls);
-          list.appendChild(row);
+
+          // Swipe-left action drawer inside Daily Plan
+          const swipeActions = document.createElement('div');
+          swipeActions.className = 'daily-swipe-actions';
+
+          if (item.done) {
+            const undoBtn = document.createElement('button');
+            undoBtn.type = 'button';
+            undoBtn.className = 'drawer-btn done active';
+            undoBtn.textContent = 'Undo';
+            undoBtn.addEventListener('click', e => { e.stopPropagation(); toggleItemDone(); });
+            swipeActions.appendChild(undoBtn);
+          }
+
+          const swipeDelBtn = document.createElement('button');
+          swipeDelBtn.type = 'button';
+          swipeDelBtn.className = 'drawer-btn delete';
+          swipeDelBtn.textContent = item.sourceType === 'weekly' ? 'Remove' : 'Delete';
+          swipeDelBtn.addEventListener('click', e => { e.stopPropagation(); removeItem(); });
+          swipeActions.appendChild(swipeDelBtn);
+
+          // Tap row to dismiss an open swipe menu
+          row.addEventListener('click', e => {
+            if (swipeWrap.classList.contains('menu-open')) {
+              e.stopPropagation();
+              swipeWrap.classList.remove('menu-open');
+            }
+          });
+
+          // Touch swipe right (complete/undo) & swipe left (remove/delete)
+          let dStartX = 0, dStartY = 0, dCurrentX = 0, dAxis = null;
+          swipeWrap.addEventListener('touchstart', e => {
+            if (e.touches.length !== 1) return;
+            closeAllSwipeMenus(swipeWrap);
+            dStartX = e.touches[0].clientX;
+            dStartY = e.touches[0].clientY;
+            dCurrentX = 0;
+            dAxis = null;
+            swipeWrap.classList.add('dragging');
+          }, { passive: true });
+
+          swipeWrap.addEventListener('touchmove', e => {
+            if (e.touches.length !== 1) return;
+            const dx = e.touches[0].clientX - dStartX;
+            const dy = e.touches[0].clientY - dStartY;
+            if (!dAxis) {
+              if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+              dAxis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+            }
+            if (dAxis !== 'x') return;
+            e.preventDefault();
+            dCurrentX = dx;
+            if (dx > 0) {
+              row.style.transform = `translateX(${Math.min(96, dx)}px)`;
+            } else {
+              row.style.transform = 'translateX(0)';
+            }
+          }, { passive: false });
+
+          swipeWrap.addEventListener('touchend', () => {
+            swipeWrap.classList.remove('dragging');
+            if (dAxis !== 'x') { dAxis = null; dCurrentX = 0; return; }
+            row.style.transform = 'translateX(0)';
+            if (dCurrentX >= 64) {
+              swipeWrap.classList.remove('menu-open');
+              toggleItemDone();
+            } else if (dCurrentX <= -42) {
+              swipeWrap.classList.add('menu-open');
+            } else {
+              swipeWrap.classList.remove('menu-open');
+            }
+            dAxis = null;
+            dCurrentX = 0;
+          });
+
+          swipeWrap.addEventListener('touchcancel', () => {
+            swipeWrap.classList.remove('dragging');
+            row.style.transform = 'translateX(0)';
+            dAxis = null;
+            dCurrentX = 0;
+          });
+
+          swipeWrap.append(row, swipeActions);
+          list.appendChild(swipeWrap);
         });
       }
 
@@ -2472,6 +2777,17 @@
   dailyPickWeeklyBtn.addEventListener('click', () => setSelectTodayMode(true));
   dailyCloseBtn.addEventListener('click', closeDailyDrawer);
   dailyBackdrop.addEventListener('click', closeDailyDrawer);
+
+  // Drag-down-to-close on mobile Daily Plan bottom sheet
+  attachSheetDragClose({
+    sheetEl: dailyDrawer,
+    backdropEl: dailyBackdrop,
+    handles: [dailyGrabArea, dailyHeader],
+    isOpen: () => dailyOpen,
+    onClose: closeDailyDrawer,
+    xOffset: '0px',
+    onlyMobile: true
+  });
 
   dailyQuickEffortBtn.addEventListener('click', () => {
     quickAddEffort = nextEffort(quickAddEffort);
@@ -3033,74 +3349,15 @@
     calNowTimer = null;
   }
 
-  // Drag-down-to-close on grab handle and empty header space
-  let sheetDragStartY = 0;
-  let sheetDragDeltaY = 0;
-  let sheetDragStartTime = 0;
-  let sheetDragging = false;
-
-  function onSheetDragStart(clientY, target) {
-    if (!calOpen) return false;
-    if (target && target.closest('button, a, input, textarea')) return false;
-    sheetDragging = true;
-    sheetDragStartY = clientY;
-    sheetDragDeltaY = 0;
-    sheetDragStartTime = Date.now();
-    calSheet.classList.add('dragging-sheet');
-    calBackdrop.style.transition = 'none';
-    return true;
-  }
-
-  function onSheetDragMove(clientY) {
-    if (!sheetDragging) return;
-    const dy = Math.max(0, clientY - sheetDragStartY);
-    sheetDragDeltaY = dy;
-    calSheet.style.transform = `translate(-50%, ${dy}px)`;
-    const progress = Math.min(1, dy / 340);
-    calBackdrop.style.opacity = String(1 - progress * 0.85);
-  }
-
-  function onSheetDragEnd() {
-    if (!sheetDragging) return;
-    sheetDragging = false;
-    calSheet.classList.remove('dragging-sheet');
-    calBackdrop.style.transition = '';
-    const elapsed = Math.max(1, Date.now() - sheetDragStartTime);
-    const velocity = sheetDragDeltaY / elapsed;
-    if (sheetDragDeltaY > 110 || (sheetDragDeltaY > 40 && velocity > 0.55)) {
-      closeCalSheet();
-    } else {
-      calSheet.style.transform = '';
-      calBackdrop.style.opacity = '';
-    }
-    sheetDragDeltaY = 0;
-  }
-
-  [calGrabArea, calSheetHeader].forEach(handle => {
-    handle.addEventListener('touchstart', e => {
-      if (e.touches.length !== 1) return;
-      onSheetDragStart(e.touches[0].clientY, e.target);
-    }, { passive: true });
-    handle.addEventListener('touchmove', e => {
-      if (!sheetDragging || e.touches.length !== 1) return;
-      e.preventDefault();
-      onSheetDragMove(e.touches[0].clientY);
-    }, { passive: false });
-    handle.addEventListener('touchend', onSheetDragEnd);
-    handle.addEventListener('touchcancel', onSheetDragEnd);
-
-    handle.addEventListener('mousedown', e => {
-      if (e.button !== 0) return;
-      if (!onSheetDragStart(e.clientY, e.target)) return;
-      const moveHandler = ev => onSheetDragMove(ev.clientY);
-      const upHandler = () => {
-        onSheetDragEnd();
-        document.removeEventListener('mousemove', moveHandler);
-        document.removeEventListener('mouseup', upHandler);
-      };
-      document.addEventListener('mousemove', moveHandler);
-      document.addEventListener('mouseup', upHandler);
-    });
+  // Drag-down-to-close on Calendar grab handle and empty header space
+  attachSheetDragClose({
+    sheetEl: calSheet,
+    backdropEl: calBackdrop,
+    handles: [calGrabArea, calSheetHeader],
+    isOpen: () => calOpen,
+    onClose: closeCalSheet,
+    xOffset: '-50%',
+    onlyMobile: false
   });
 
   calToggleBtn.addEventListener('click', () => (calOpen ? closeCalSheet() : openCalSheet()));
@@ -3115,9 +3372,12 @@
     else renderCalendar(true);
   });
   window.addEventListener('resize', () => {
-    if (!calOpen) return;
+    syncHeaderHeight();
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => { if (calOpen) renderCalendar(false); }, 120);
+    resizeTimer = setTimeout(() => {
+      resizeAllObjectiveTextareas();
+      if (calOpen) renderCalendar(false);
+    }, 120);
   });
   calGridScroll.addEventListener('click', hideCalPopover);
 
@@ -3375,10 +3635,15 @@
 
         // Tap anywhere on the objective row when in Selection Mode to toggle it in Today's plan
         row.addEventListener('click', e => {
-          if (!selectTodayMode) return;
-          e.preventDefault();
-          e.stopPropagation();
-          toggleObjectiveInToday(objData.id, true);
+          if (selectTodayMode) {
+            e.preventDefault();
+            e.stopPropagation();
+            toggleObjectiveInToday(objData.id, true);
+            return;
+          }
+          if (swipeWrap.classList.contains('menu-open')) {
+            swipeWrap.classList.remove('menu-open');
+          }
         });
 
         const ta = document.createElement('textarea');
@@ -3388,6 +3653,12 @@
         ta.rows = 1;
         ta.value = objData.text;
         autoResize(ta);
+
+        ta.addEventListener('focus', () => {
+          if (swipeWrap.classList.contains('menu-open')) {
+            swipeWrap.classList.remove('menu-open');
+          }
+        });
 
         ta.addEventListener('input', () => {
           autoResize(ta);
@@ -3409,6 +3680,21 @@
             newWrap.querySelector('textarea').focus();
             saveNow();
           }
+        });
+
+        const actionsZone = document.createElement('div');
+        actionsZone.className = 'objective-actions-zone';
+
+        const moreHint = document.createElement('button');
+        moreHint.type = 'button';
+        moreHint.className = 'objective-more-hint';
+        moreHint.textContent = '⋯';
+        moreHint.setAttribute('aria-label', 'Objective actions');
+        moreHint.addEventListener('click', e => {
+          e.stopPropagation();
+          const wasOpen = swipeWrap.classList.contains('menu-open');
+          closeAllSwipeMenus();
+          if (!wasOpen) swipeWrap.classList.add('menu-open');
         });
 
         const drawer = document.createElement('div');
@@ -3471,6 +3757,8 @@
         drawer.appendChild(todayBtn);
         drawer.appendChild(doneBtn);
         drawer.appendChild(drawerDelBtn);
+        actionsZone.appendChild(moreHint);
+        actionsZone.appendChild(drawer);
 
         let startX = 0, startY = 0, currentX = 0;
         let axisLocked = null;
@@ -3536,7 +3824,7 @@
 
         row.appendChild(todayDot);
         row.appendChild(ta);
-        row.appendChild(drawer);
+        row.appendChild(actionsZone);
         swipeWrap.appendChild(row);
         return swipeWrap;
       }
@@ -3562,10 +3850,7 @@
       rolesContainer.appendChild(card);
     });
 
-    requestAnimationFrame(() => {
-      rolesContainer.querySelectorAll('.objective-textarea').forEach(ta => autoResize(ta));
-    });
-
+    resizeAllObjectiveTextareas();
     updateDailyBadges();
     if (dailyOpen) renderDailyDrawer();
     if (!skipSave) saveNow();
@@ -3699,6 +3984,7 @@
   // INIT
   // ─────────────────────────────────────────────
   (async function init() {
+    syncHeaderHeight();
     buildSwatches();
     initGoogleAuth();
 
