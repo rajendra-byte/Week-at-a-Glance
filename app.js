@@ -2584,27 +2584,17 @@
       }
       restoreQotw(saved.qotw || '');
     } else {
-      const sample1 = { id: uid(), text: 'Code two-level Hamiltonian and solve', done: false, effort: 'deep', carried: 0 };
-      const sample2 = { id: uid(), text: '1D Discretized Hamiltonian and solve', done: true, effort: 'deep', carried: 0 };
-      const sample3 = { id: uid(), text: 'Compare energies', done: false, effort: 'medium', carried: 0 };
+      const sample1 = { id: uid(), text: 'Tap bottom-left check icon to pick tasks for Today', done: false, effort: 'light', carried: 0 };
+      const sample2 = { id: uid(), text: 'Open Today to bucket work into Deep / Med / Light', done: false, effort: 'medium', carried: 0 };
       roles = [
         {
           id: uid(),
-          name: 'Electronic Simulations',
-          colorIdx: 0,
-          objectives: [sample1, sample2, sample3]
-        },
-        {
-          id: uid(),
           name: 'Weekly Planner',
-          colorIdx: 1,
-          objectives: [
-            { id: uid(), text: 'Tap bottom-left check icon to pick tasks for Today', done: false, effort: 'light', carried: 0 },
-            { id: uid(), text: 'Open Today to bucket work into Deep / Med / Light', done: false, effort: 'medium', carried: 0 }
-          ]
+          colorIdx: 0,
+          objectives: [sample1, sample2]
         }
       ];
-      dailyPlan = normalizeDailyPlan({ date: todayKey(), pickedIds: [sample1.id, sample3.id], adHoc: [], carryover: [] });
+      dailyPlan = normalizeDailyPlan({ date: todayKey(), pickedIds: [sample1.id], adHoc: [], carryover: [] });
       blocks = [];
       applyTheme('light', false);
       if (savedWallpaper?.dataUrl) {
