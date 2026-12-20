@@ -88,6 +88,15 @@
   let docVerified = false;
   let pushAfterLoad = false;
   let tokenTimer = null;
+  let hasSupabaseSession = false;
+  let docDirty = false;
+  let silentRefreshAttempted = false;
+  let pendingSilentRefresh = false;
+  let googleRefreshInFlight = false;
+  let appInitialized = false;
+  let cloudLoadedWithSession = false;
+  let cloudReloadInFlight = false;
+  let isSampleState = false;
   let storageKey = STORAGE_KEY;
   let cloudVersion = 0, unsynced = false, retryDelay = 15000, midnightTimer = null, dismissedWeek = null;
   let blocks = [], baseState = null;
@@ -169,8 +178,8 @@
   const calPopClose         = document.getElementById('calPopClose');
   const calTitle            = document.getElementById('calTitle');
   const calStatus           = document.getElementById('calStatus');
-  const cloudSignInBtn      = document.getElementById('cloudSignInBtn');
-  const calSignInBtn        = document.getElementById('calSignInBtn');
+  const googleSignInBtn     = document.getElementById('googleSignInBtn');
+  const calReconnectBtn     = document.getElementById('calReconnectBtn');
   const calSignOutBtn       = document.getElementById('calSignOutBtn');
   const calRefreshBtn       = document.getElementById('calRefreshBtn');
 
@@ -1273,19 +1282,22 @@
   // ─────────────────────────────────────────────
   // SUPABASE AUTH & GOOGLE DOC MIRRORING
   // ─────────────────────────────────────────────
-  async function signInWithGoogleForSync() {
+  async function signInWithGoogle() {
     if (!db) { showToast('Cloud sync unavailable'); return; }
     try {
       const { error } = await db.auth.signInWithOAuth({
         provider: 'google',
-        options: { redirectTo: window.location.origin + window.location.pathname }
+        options: {
+          scopes: SCOPES,
+          redirectTo: window.location.origin + window.location.pathname
+        }
       });
       if (error) showToast('Sign-in failed');
     } catch (e) {
       showToast('Sign-in error');
     }
   }
-  cloudSignInBtn.addEventListener('click', signInWithGoogleForSync);
+  googleSignInBtn.addEventListener('click', signInWithGoogle);
 
   async function ensureSession() {
     if (!db) return null;
@@ -1395,6 +1407,7 @@
         headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'text/plain; charset=UTF-8' },
         body: formatPlannerPlainText()
       });
+      if (uploadRes.ok) docDirty = false;
       if (uploadRes.status === 404) docVerified = false;
       return uploadRes.ok;
     } catch (e) {
@@ -1438,6 +1451,10 @@
       setSyncStatus('Saving…');
       const session = await ensureSession();
       if (!session) throw new Error('No Supabase session');
+      if (isSampleState) {
+        setSyncStatus('Synced');
+        return;
+      }
       const { error } = await db
         .from('planner_data')
         .upsert({ user_id: session.user.id, content: localState, updated_at: new Date().toISOString() }, { onConflict: 'user_id' });
@@ -1447,6 +1464,7 @@
       cloudVersion++;
       setSyncStatus('Saved to cloud');
       if (accessToken) scheduleDocSync();
+      else docDirty = true;
     } catch (e) {
       unsynced = true;
       if (!navigator.onLine) setSyncStatus('Offline · saved on device');
@@ -1475,14 +1493,17 @@
       const { data, error } = await db.from('planner_data').select('content').eq('user_id', session.user.id).maybeSingle();
       if (error) throw error;
       const cloud = data && data.content && Object.keys(data.content).length > 0 ? data.content : null;
+      if (local && local.isSample) local = null;
       if (local && (!cloud || (local.updatedAt || 0) > (cloud.updatedAt || 0))) {
         pushAfterLoad = true;
         setSyncStatus('Syncing local changes…');
         return local;
       }
       setSyncStatus('Synced');
+      cloudLoadedWithSession = true;
       if (cloud) return cloud;
     } catch (e) {
+      if (e && e.message !== 'No Supabase session') console.warn('Cloud load failed:', e);
       setSyncStatus(navigator.onLine ? 'Saved on device · sign in to sync' : 'Offline · saved on device');
     }
     return local;
@@ -1980,39 +2001,130 @@
       renderCalendar(shouldScroll, slideDir);
       prefetchAdjacentWeeks(offset);
     } catch (e) {
-      if (e === 401 && tokenClient) { calStatus.textContent = 'Refreshing session…'; tokenClient.requestAccessToken({ prompt: '' }); }
-      else calStatus.textContent = 'Failed to load events';
+      if (e === 401) {
+        accessToken = null;
+        clearTimeout(tokenTimer);
+        updateAuthUI();
+        if (!silentRefreshAttempted && tokenClient) requestSilentGoogleToken();
+      } else {
+        calStatus.textContent = 'Failed to load events';
+      }
     }
+  }
+
+  function updateAuthUI() {
+    if (!hasSupabaseSession && !accessToken) {
+      googleSignInBtn.style.display = 'inline-block';
+      calReconnectBtn.style.display = 'none';
+      calRefreshBtn.style.display = 'none';
+      calSignOutBtn.style.display = 'none';
+      calStatus.textContent = 'Not connected';
+    } else if (accessToken) {
+      googleSignInBtn.style.display = 'none';
+      calReconnectBtn.style.display = 'none';
+      calRefreshBtn.style.display = 'inline-block';
+      calSignOutBtn.style.display = 'inline-block';
+    } else {
+      googleSignInBtn.style.display = 'none';
+      calReconnectBtn.style.display = 'inline-block';
+      calRefreshBtn.style.display = 'none';
+      calSignOutBtn.style.display = 'inline-block';
+      if (!googleRefreshInFlight) {
+        calStatus.textContent = 'Sync active · Cal paused';
+      }
+    }
+  }
+
+  async function setGoogleToken(token, expiresIn = 3600) {
+    if (!token) return;
+    accessToken = token;
+    googleRefreshInFlight = false;
+    pendingSilentRefresh = false;
+    safeStorageSet('wp-gcal', '1');
+    clearTimeout(tokenTimer);
+    tokenTimer = setTimeout(() => requestSilentGoogleToken(), Math.max(60, expiresIn - 300) * 1000);
+    updateAuthUI();
+    if (appInitialized && cloudLoadedWithSession) {
+      await syncToGoogleDoc();
+    } else {
+      docDirty = true;
+    }
+    fetchEvents(true, null, true);
+  }
+
+  function requestSilentGoogleToken() {
+    if (googleRefreshInFlight) return;
+    if (!tokenClient) {
+      pendingSilentRefresh = true;
+      return;
+    }
+    googleRefreshInFlight = true;
+    silentRefreshAttempted = true;
+    calStatus.textContent = 'Refreshing session…';
+    try {
+      tokenClient.requestAccessToken({ prompt: 'none' });
+    } catch (e) {
+      googleRefreshInFlight = false;
+      updateAuthUI();
+    }
+  }
+
+  function handleReconnectGoogle() {
+    if (!tokenClient) { showToast('Google sign-in not ready'); return; }
+    googleRefreshInFlight = true;
+    tokenClient.requestAccessToken({ prompt: '' });
+  }
+
+  function clearGoogleState() {
+    accessToken = null;
+    googleRefreshInFlight = false;
+    pendingSilentRefresh = false;
+    silentRefreshAttempted = false;
+    calEvents = [];
+    calEventsCache.clear();
+    safeStorageRemove('wp-gcal');
+    clearTimeout(tokenTimer);
+    tokenTimer = null;
   }
 
   function initGoogleAuth() {
     if (typeof google === 'undefined' || !google.accounts) { setTimeout(initGoogleAuth, 250); return; }
     tokenClient = google.accounts.oauth2.initTokenClient({
-      client_id: CLIENT_ID, scope: SCOPES, error_callback: () => {},
+      client_id: CLIENT_ID,
+      scope: SCOPES,
+      error_callback: () => {
+        googleRefreshInFlight = false;
+        updateAuthUI();
+      },
       callback: async (response) => {
-        if (response.error) { calStatus.textContent = 'Sign-in failed'; return; }
-        accessToken = response.access_token;
-        safeStorageSet('wp-gcal', '1');
-        clearTimeout(tokenTimer);
-        tokenTimer = setTimeout(() => tokenClient.requestAccessToken({ prompt: '' }), Math.max(60, (response.expires_in || 3600) - 300) * 1000);
-        calSignInBtn.style.display = 'none';
-        calSignOutBtn.style.display = 'inline-block';
-        calRefreshBtn.style.display = 'inline-block';
-        await syncToGoogleDoc();
-        fetchEvents(true, null, true);
+        googleRefreshInFlight = false;
+        if (response.error) {
+          updateAuthUI();
+          return;
+        }
+        await setGoogleToken(response.access_token, response.expires_in || 3600);
       }
     });
-    if (safeStorageGet('wp-gcal')) { try { tokenClient.requestAccessToken({ prompt: 'none' }); } catch (e) {} }
+    if (pendingSilentRefresh && !accessToken) {
+      requestSilentGoogleToken();
+    }
   }
-  function handleSignIn() { if (!tokenClient) return; tokenClient.requestAccessToken({ prompt: '' }); }
-  function handleSignOut() {
-    if (accessToken) google.accounts.oauth2.revoke(accessToken, () => {});
-    accessToken = null; calEvents = []; calEventsCache.clear(); safeStorageRemove('wp-gcal'); clearTimeout(tokenTimer);
-    calStatus.textContent = 'Not connected';
-    calSignInBtn.style.display = 'inline-block'; calSignOutBtn.style.display = 'none'; calRefreshBtn.style.display = 'none';
+
+  async function handleSignOut() {
+    const tokenToRevoke = accessToken;
+    clearGoogleState();
+    hasSupabaseSession = false;
+    if (tokenToRevoke && typeof google !== 'undefined' && google.accounts && google.accounts.oauth2) {
+      try { google.accounts.oauth2.revoke(tokenToRevoke, () => {}); } catch (e) {}
+    }
+    if (db) {
+      try { await db.auth.signOut(); } catch (e) {}
+    }
+    setSyncStatus('Saved on device · sign in to sync');
+    updateAuthUI();
     renderCalendar(false);
   }
-  calSignInBtn.addEventListener('click', handleSignIn);
+  calReconnectBtn.addEventListener('click', handleReconnectGoogle);
   calSignOutBtn.addEventListener('click', handleSignOut);
   calRefreshBtn.addEventListener('click', async () => { await syncToGoogleDoc(); fetchEvents(false, null, true); });
 
@@ -2495,7 +2607,10 @@
     const cur = weekKey();
     renderHistory();
     if (!weekStart || weekStart === cur || dismissedWeek === cur) {
-      if (!weekStart) { weekStart = cur; scheduleSave(); }
+      if (!weekStart) {
+        weekStart = cur;
+        if (hasSupabaseSession && !isSampleState) scheduleSave();
+      }
       weekBanner.hidden = true;
       return;
     }
@@ -2503,7 +2618,7 @@
     const done = objs.filter(o => o.done), open = objs.length - done.length;
     if (!objs.length && !qotw.trim()) {
       weekStart = cur;
-      scheduleSave();
+      if (hasSupabaseSession && !isSampleState) scheduleSave();
       weekBanner.hidden = true;
       return;
     }
@@ -2553,22 +2668,9 @@
     weekBanner.append(msg, go, no);
   }
 
-  // ─────────────────────────────────────────────
-  // INIT
-  // ─────────────────────────────────────────────
-  (async function init() {
-    syncHeaderHeight();
-    buildSwatches();
-    initGoogleAuth();
-
-    const session = await ensureSession();
-    if (!session) cloudSignInBtn.style.display = 'inline-block';
-
-    let savedWallpaper = null;
-    try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
-
-    const saved = await loadStateFromCloud();
+  function applyPlannerState(saved, savedWallpaper = null) {
     if (saved) {
+      isSampleState = !!saved.isSample;
       roles = normalizeRoles(saved.roles);
       archive = Array.isArray(saved.archive) ? saved.archive : [];
       weekStart = saved.weekStart || null;
@@ -2584,6 +2686,8 @@
       }
       restoreQotw(saved.qotw || '');
     } else {
+      isSampleState = true;
+      weekStart = weekKey();
       const sample1 = { id: uid(), text: 'Tap bottom-left check icon to pick tasks for Today', done: false, effort: 'light', carried: 0 };
       const sample2 = { id: uid(), text: 'Open Today to bucket work into Deep / Med / Light', done: false, effort: 'medium', carried: 0 };
       roles = [
@@ -2604,10 +2708,87 @@
       }
       restoreQotw('');
     }
+  }
+
+  async function reloadCloudStateIfNeeded() {
+    if (cloudLoadedWithSession || cloudReloadInFlight) return;
+    cloudReloadInFlight = true;
+    try {
+      let savedWallpaper = null;
+      try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
+      const saved = await loadStateFromCloud();
+      if (saved) {
+        applyPlannerState(saved, savedWallpaper);
+        const rolled = checkDailyRollover(false);
+        render(true);
+        setupWeek();
+        setupPlanPrompt();
+        if (pushAfterLoad || rolled) scheduleSave();
+      }
+      if (accessToken && (docDirty || cloudLoadedWithSession) && !isSampleState) {
+        syncToGoogleDoc();
+      }
+    } finally {
+      cloudReloadInFlight = false;
+    }
+  }
+
+  // ─────────────────────────────────────────────
+  // INIT
+  // ─────────────────────────────────────────────
+  (async function init() {
+    syncHeaderHeight();
+    buildSwatches();
+    initGoogleAuth();
+
+    const session = await ensureSession();
+    hasSupabaseSession = !!session;
+    if (session) {
+      if (session.provider_token) {
+        setGoogleToken(session.provider_token, 3600);
+      } else {
+        updateAuthUI();
+        requestSilentGoogleToken();
+      }
+    } else {
+      updateAuthUI();
+    }
+
+    if (db) {
+      db.auth.onAuthStateChange((event, nextSession) => {
+        if (event === 'SIGNED_IN' && nextSession) {
+          hasSupabaseSession = true;
+          if (appInitialized && !cloudLoadedWithSession) {
+            setTimeout(() => reloadCloudStateIfNeeded(), 0);
+          }
+          if (nextSession.provider_token) {
+            setGoogleToken(nextSession.provider_token, 3600);
+          } else {
+            updateAuthUI();
+          }
+        } else if (event === 'SIGNED_OUT') {
+          hasSupabaseSession = false;
+          cloudLoadedWithSession = false;
+          clearGoogleState();
+          updateAuthUI();
+          renderCalendar(false);
+        }
+      });
+    }
+
+    let savedWallpaper = null;
+    try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
+
+    const saved = await loadStateFromCloud();
+    applyPlannerState(saved, savedWallpaper);
 
     const rolled = checkDailyRollover(false);
     render(true);
     setupWeek();
     setupPlanPrompt();
-    if (pushAfterLoad || rolled) scheduleSave();
+    appInitialized = true;
+    if (accessToken && docDirty && cloudLoadedWithSession && !isSampleState) {
+      syncToGoogleDoc();
+    }
+    if ((pushAfterLoad || rolled) && !isSampleState) scheduleSave();
   })();
