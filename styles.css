@@ -389,6 +389,40 @@ body.select-today-mode .select-mode-bar { display: flex; }
   font-weight: 600;
   white-space: nowrap;
 }
+.select-mode-deep-pill {
+  background: rgba(255,255,255,0.18);
+  color: #ffffff;
+  border: 1px solid rgba(255,255,255,0.22);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.select-mode-deep-pill.over-cap {
+  background: #f59e0b;
+  border-color: #fbbf24;
+  color: #1f1300;
+}
+.select-mode-warning {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #fef3c7;
+  line-height: 1.3;
+}
+.select-mode-warning[hidden] { display: none; }
+.objective-effort-pill {
+  flex-shrink: 0;
+  margin-left: 6px;
+  margin-right: 2px;
+  align-self: center;
+  position: relative;
+  z-index: 3;
+}
+body.select-today-mode .select-mode-text {
+  flex-wrap: wrap;
+}
 .select-mode-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .select-bar-btn {
   border-radius: 999px;
@@ -701,6 +735,156 @@ header {
 .effort-hint.warn { color: var(--danger); font-weight: 500; opacity: 1; }
 
 .daily-list { display: flex; flex-direction: column; gap: 7px; }
+.daily-sequence-list { display: flex; flex-direction: column; gap: 9px; }
+.daily-deep-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  background: var(--obj-bg);
+  border: 1px solid var(--obj-border);
+  font-size: 12px;
+}
+.daily-deep-summary.over-cap {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.45);
+}
+.daily-deep-badge {
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+.daily-deep-summary.over-cap .daily-deep-badge {
+  color: #b45309;
+}
+[data-theme="dark"] .daily-deep-summary.over-cap .daily-deep-badge {
+  color: #fbbf24;
+}
+.daily-deep-warning {
+  font-size: 11.5px;
+  color: #b45309;
+  line-height: 1.3;
+}
+[data-theme="dark"] .daily-deep-warning {
+  color: #fcd34d;
+}
+.daily-deep-warning[hidden] { display: none; }
+.daily-swipe-wrap.is-dragging { opacity: 0.45; }
+.daily-swipe-wrap.drag-over-top::before,
+.daily-swipe-wrap.drag-over-bottom::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+  z-index: 5;
+  pointer-events: none;
+}
+.daily-swipe-wrap.drag-over-top::before { top: 0; }
+.daily-swipe-wrap.drag-over-bottom::after { bottom: 0; }
+.daily-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--text-muted);
+  opacity: 0.55;
+  cursor: grab;
+  font-size: 12px;
+  line-height: 1;
+  flex-shrink: 0;
+  user-select: none;
+  border: none;
+  background: transparent;
+  padding: 0;
+  transition: opacity 0.15s, color 0.15s;
+}
+.daily-drag-handle:hover { opacity: 1; color: var(--text); }
+.daily-drag-handle:active { cursor: grabbing; }
+.daily-step-row {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.daily-step-input {
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: 'DM Sans', sans-serif;
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 4px 7px;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.daily-step-input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.55;
+}
+.daily-step-input:hover {
+  background: rgba(128, 128, 128, 0.08);
+}
+.daily-step-input:focus {
+  outline: none;
+  background: var(--bg);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.daily-item-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.daily-item-role-tag {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: rgba(128, 128, 128, 0.12);
+  border-radius: 999px;
+  padding: 1px 7px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.daily-move-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex-shrink: 0;
+}
+.daily-move-btn {
+  width: 18px;
+  height: 14px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.55;
+  cursor: pointer;
+  font-size: 9px;
+  line-height: 1;
+  padding: 0;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.daily-move-btn:hover:not(:disabled) {
+  opacity: 1;
+  color: var(--text);
+  background: rgba(128, 128, 128, 0.12);
+}
+.daily-move-btn:disabled {
+  opacity: 0.2;
+  cursor: default;
+}
 .daily-empty-bucket {
   font-size: 12px;
   color: var(--text-muted);

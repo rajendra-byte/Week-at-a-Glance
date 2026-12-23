@@ -103,7 +103,7 @@
   var planBanner = null;
 
   // Daily Planner state
-  let dailyPlan = { date: null, pickedIds: [], adHoc: [], carryover: [] };
+  let dailyPlan = { date: null, pickedIds: [], adHoc: [], carryover: [], order: [] };
   let dailyOpen = false;
   let selectTodayMode = false;
   let quickAddEffort = 'light';
@@ -140,6 +140,8 @@
   const dailyFabCount       = document.getElementById('dailyFabCount');
   const dailyCarryoverDot   = document.getElementById('dailyCarryoverDot');
   const selectModeCount     = document.getElementById('selectModeCount');
+  const selectModeDeepCount = document.getElementById('selectModeDeepCount');
+  const selectModeWarning   = document.getElementById('selectModeWarning');
   const selectModeOpenDaily = document.getElementById('selectModeOpenDaily');
   const selectModeDone      = document.getElementById('selectModeDone');
   const dailyBackdrop       = document.getElementById('dailyBackdrop');
@@ -496,7 +498,8 @@
       text: typeof obj?.text === 'string' ? obj.text : '',
       done: Boolean(obj?.done),
       effort: normalizeEffort(obj?.effort),
-      carried: Math.max(0, Number(obj?.carried) || 0)
+      carried: Math.max(0, Number(obj?.carried) || 0),
+      dailyStep: typeof obj?.dailyStep === 'string' ? obj.dailyStep : ''
     };
   }
 
@@ -512,18 +515,27 @@
 
   function normalizeDailyPlan(raw) {
     const base = raw && typeof raw === 'object' ? raw : {};
+    const pickedIds = Array.isArray(base.pickedIds) ? Array.from(new Set(base.pickedIds.filter(id => typeof id === 'string'))) : [];
+    const adHoc = Array.isArray(base.adHoc)
+      ? base.adHoc.map(item => ({
+          id: item?.id || uid(),
+          text: typeof item?.text === 'string' ? item.text : '',
+          done: Boolean(item?.done),
+          effort: normalizeEffort(item?.effort || 'light'),
+          dailyStep: typeof item?.dailyStep === 'string' ? item.dailyStep : ''
+        })).filter(i => i.text.trim())
+      : [];
+    const rawOrder = Array.isArray(base.order) ? Array.from(new Set(base.order.filter(id => typeof id === 'string'))) : [];
+    const validIds = new Set([...pickedIds, ...adHoc.map(a => a.id)]);
+    const order = rawOrder.filter(id => validIds.has(id));
+    pickedIds.forEach(id => { if (!order.includes(id)) order.push(id); });
+    adHoc.forEach(a => { if (!order.includes(a.id)) order.push(a.id); });
     return {
       date: typeof base.date === 'string' ? base.date : todayKey(),
       promptedDate: typeof base.promptedDate === 'string' ? base.promptedDate : '',
-      pickedIds: Array.isArray(base.pickedIds) ? Array.from(new Set(base.pickedIds.filter(id => typeof id === 'string'))) : [],
-      adHoc: Array.isArray(base.adHoc)
-        ? base.adHoc.map(item => ({
-            id: item?.id || uid(),
-            text: typeof item?.text === 'string' ? item.text : '',
-            done: Boolean(item?.done),
-            effort: normalizeEffort(item?.effort || 'light')
-          })).filter(i => i.text.trim())
-        : [],
+      pickedIds,
+      adHoc,
+      order,
       carryover: Array.isArray(base.carryover)
         ? base.carryover.map(item => ({
             id: item?.id || uid(),
@@ -608,6 +620,7 @@
     blocks = blocks.filter(b => b.date >= today && findWeeklyObjective(b.objId));
     dailyPlan.pickedIds = [];
     dailyPlan.adHoc = [];
+    dailyPlan.order = [];
     dailyPlan.date = today;
 
     if (saveIfChanged) scheduleSave();
@@ -620,34 +633,67 @@
     if (n > DEEP_BUDGET) showToast(`${n} deep tasks today — aim for ${DEEP_BUDGET} or fewer`);
   }
 
+  function syncDailyOrder() {
+    if (!Array.isArray(dailyPlan.order)) dailyPlan.order = [];
+    const validIds = new Set([...dailyPlan.pickedIds, ...dailyPlan.adHoc.map(a => a.id)]);
+    dailyPlan.order = Array.from(new Set(dailyPlan.order)).filter(id => validIds.has(id));
+    dailyPlan.pickedIds.forEach(id => { if (!dailyPlan.order.includes(id)) dailyPlan.order.push(id); });
+    dailyPlan.adHoc.forEach(a => { if (!dailyPlan.order.includes(a.id)) dailyPlan.order.push(a.id); });
+    // Keep pickedIds in the same relative order for backwards compatibility
+    const posMap = new Map(dailyPlan.order.map((id, i) => [id, i]));
+    dailyPlan.pickedIds.sort((a, b) => (posMap.get(a) ?? 9999) - (posMap.get(b) ?? 9999));
+  }
+
+  function moveDailyItem(fromId, toId, insertAfter = false) {
+    if (!fromId || !toId || fromId === toId) return;
+    syncDailyOrder();
+    const fromIdx = dailyPlan.order.indexOf(fromId);
+    let toIdx = dailyPlan.order.indexOf(toId);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const [moved] = dailyPlan.order.splice(fromIdx, 1);
+    toIdx = dailyPlan.order.indexOf(toId);
+    dailyPlan.order.splice(insertAfter ? toIdx + 1 : toIdx, 0, moved);
+    syncDailyOrder();
+    renderDailyDrawer();
+    scheduleSave();
+  }
+
   function getTodayItems() {
-    const items = [];
+    syncDailyOrder();
+    const map = new Map();
     dailyPlan.pickedIds.forEach(objId => {
       const found = findWeeklyObjective(objId);
       if (!found) return;
       const { role, obj } = found;
       if (!obj.text.trim()) return;
-      items.push({
+      map.set(obj.id, {
         sourceType: 'weekly',
         id: obj.id,
         roleId: role.id,
         roleName: role.name,
         text: obj.text.trim(),
+        dailyStep: typeof obj.dailyStep === 'string' ? obj.dailyStep : '',
         done: Boolean(obj.done),
         effort: normalizeEffort(obj.effort)
       });
     });
     dailyPlan.adHoc.forEach(item => {
       if (!item.text.trim()) return;
-      items.push({
+      map.set(item.id, {
         sourceType: 'adhoc',
         id: item.id,
         roleId: null,
         roleName: 'One-off',
         text: item.text.trim(),
+        dailyStep: typeof item.dailyStep === 'string' ? item.dailyStep : '',
         done: Boolean(item.done),
         effort: normalizeEffort(item.effort)
       });
+    });
+    const items = [];
+    dailyPlan.order.forEach(id => {
+      const item = map.get(id);
+      if (item) items.push(item);
     });
     return items;
   }
@@ -656,6 +702,8 @@
     const items = getTodayItems();
     const total = items.length;
     const done = items.filter(i => i.done).length;
+    const deepSelected = items.filter(i => i.effort === 'deep' && !i.done).length;
+    const overCap = deepSelected > DEEP_BUDGET;
     dailyFabCount.textContent = total > 0 ? `${done}/${total}` : '0';
     dailyProgressPill.textContent = `${done} / ${total} done`;
     dailyCarryoverDot.classList.toggle('visible', dailyPlan.carryover.length > 0);
@@ -663,6 +711,13 @@
     if (selectModeCount) {
       const pickedCount = dailyPlan.pickedIds.filter(id => !!findWeeklyObjective(id)).length;
       selectModeCount.textContent = `${pickedCount} selected`;
+    }
+    if (selectModeDeepCount) {
+      selectModeDeepCount.textContent = `Deep selected: ${deepSelected} / ${DEEP_BUDGET}`;
+      selectModeDeepCount.classList.toggle('over-cap', overCap);
+    }
+    if (selectModeWarning) {
+      selectModeWarning.hidden = !overCap;
     }
   }
 
@@ -684,14 +739,23 @@
       todayBtn.classList.toggle('active', inToday);
       todayBtn.textContent = inToday ? 'In Today' : '+ Today';
     }
+    const effortPill = wrap.querySelector('.objective-effort-pill');
+    if (effortPill) {
+      const eff = normalizeEffort(obj.effort);
+      effortPill.className = `effort-pill objective-effort-pill ${eff}`;
+      effortPill.textContent = EFFORT_META[eff].pill;
+      effortPill.setAttribute('aria-label', `Energy level: ${EFFORT_META[eff].pill}`);
+    }
   }
 
   function toggleObjectiveInToday(objId, silent = false) {
     const found = findWeeklyObjective(objId);
     if (!found) return;
+    isSampleState = false;
     const idx = dailyPlan.pickedIds.indexOf(objId);
     if (idx >= 0) {
       dailyPlan.pickedIds.splice(idx, 1);
+      dailyPlan.order = (dailyPlan.order || []).filter(id => id !== objId);
       if (!silent) showToast('Removed from Today');
     } else {
       if (!found.obj.text.trim()) {
@@ -699,8 +763,11 @@
         return;
       }
       dailyPlan.pickedIds.push(objId);
+      if (!Array.isArray(dailyPlan.order)) dailyPlan.order = [];
+      if (!dailyPlan.order.includes(objId)) dailyPlan.order.push(objId);
       if (!silent) { if (deepActiveCount() > DEEP_BUDGET) warnDeepBudget(); else showToast('Added to Today'); }
     }
+    syncDailyOrder();
     syncWeeklyRowUI(objId);
     updateDailyBadges();
     if (dailyOpen) renderDailyDrawer();
@@ -860,15 +927,22 @@
       if (!dailyPlan.pickedIds.includes(item.objId)) {
         dailyPlan.pickedIds.push(item.objId);
       }
+      if (!Array.isArray(dailyPlan.order)) dailyPlan.order = [];
+      if (!dailyPlan.order.includes(item.objId)) dailyPlan.order.push(item.objId);
       syncWeeklyRowUI(item.objId);
     } else {
+      const newAdHocId = uid();
       dailyPlan.adHoc.push({
-        id: uid(),
+        id: newAdHocId,
         text: item.text,
         done: false,
-        effort: normalizeEffort(item.effort)
+        effort: normalizeEffort(item.effort),
+        dailyStep: ''
       });
+      if (!Array.isArray(dailyPlan.order)) dailyPlan.order = [];
+      dailyPlan.order.push(newAdHocId);
     }
+    syncDailyOrder();
     warnDeepBudget();
     commit();
   }
@@ -1004,227 +1078,324 @@
       return;
     }
 
-    // 2. Three energy buckets: Deep, Medium, Light
-    EFFORT_LEVELS.forEach(level => {
-      const bucketItems = items.filter(i => i.effort === level);
-      const activeCount = bucketItems.filter(i => !i.done).length;
-      const meta = EFFORT_META[level];
+    // 2. Live deep-work guardrail summary strip
+    const deepSelected = items.filter(i => i.effort === 'deep' && !i.done).length;
+    const overCap = deepSelected > DEEP_BUDGET;
+    const deepSummary = document.createElement('div');
+    deepSummary.className = 'daily-deep-summary' + (overCap ? ' over-cap' : '');
+    const deepBadge = document.createElement('span');
+    deepBadge.className = 'daily-deep-badge';
+    deepBadge.textContent = `Deep selected: ${deepSelected} / ${DEEP_BUDGET}`;
+    const deepWarn = document.createElement('span');
+    deepWarn.className = 'daily-deep-warning';
+    deepWarn.textContent = 'Over your 2-deep cap — consider swapping one out for recovery.';
+    deepWarn.hidden = !overCap;
+    deepSummary.append(deepBadge, deepWarn);
+    dailyBody.appendChild(deepSummary);
 
-      const section = document.createElement('section');
-      section.className = 'effort-section';
+    // 3. Reorderable sequence of selected cards for Today
+    const list = document.createElement('div');
+    list.className = 'daily-sequence-list';
+    let draggedId = null;
 
-      const hdr = document.createElement('div');
-      hdr.className = 'effort-header';
+    items.forEach((item, idx) => {
+      const swipeWrap = document.createElement('div');
+      swipeWrap.className = 'daily-swipe-wrap';
+      swipeWrap.dataset.itemId = item.id;
+      swipeWrap.draggable = true;
 
-      const heading = document.createElement('div');
-      heading.className = 'effort-heading';
-      heading.innerHTML = `<span class="effort-dot ${level}"></span><span>${meta.title} (${bucketItems.length})</span>`;
+      const row = document.createElement('div');
+      row.className = 'daily-item' + (item.done ? ' is-done' : '');
 
-      const hint = document.createElement('span');
-      hint.className = 'effort-hint' + (level === 'deep' && activeCount > DEEP_BUDGET ? ' warn' : '');
-      hint.textContent = level === 'deep' && activeCount > DEEP_BUDGET ? `${activeCount} active · over budget (aim ${DEEP_BUDGET})` : meta.hint;
-
-      hdr.append(heading, hint);
-      section.appendChild(hdr);
-
-      const list = document.createElement('div');
-      list.className = 'daily-list';
-
-      if (bucketItems.length === 0) {
-        const placeholder = document.createElement('div');
-        placeholder.className = 'daily-empty-bucket';
-        placeholder.textContent = `No ${meta.title.toLowerCase()} items`;
-        list.appendChild(placeholder);
-      } else {
-        bucketItems.forEach(item => {
-          const swipeWrap = document.createElement('div');
-          swipeWrap.className = 'daily-swipe-wrap';
-
-          const row = document.createElement('div');
-          row.className = 'daily-item' + (item.done ? ' is-done' : '');
-
-          function toggleItemDone() {
-            let nextDone = !item.done;
-            if (item.sourceType === 'weekly') {
-              const found = findWeeklyObjective(item.id);
-              if (!found) return;
-              found.obj.done = !found.obj.done;
-              nextDone = found.obj.done;
-              syncWeeklyRowUI(item.id);
-            } else {
-              const ad = dailyPlan.adHoc.find(a => a.id === item.id);
-              if (ad) {
-                ad.done = !ad.done;
-                nextDone = ad.done;
-              }
-            }
-            updateDailyBadges();
-            renderDailyDrawer();
-            showToast(nextDone ? 'Task completed' : 'Marked active');
-            saveNow();
+      function toggleItemDone() {
+        let nextDone = !item.done;
+        if (item.sourceType === 'weekly') {
+          const found = findWeeklyObjective(item.id);
+          if (!found) return;
+          found.obj.done = !found.obj.done;
+          nextDone = found.obj.done;
+          syncWeeklyRowUI(item.id);
+        } else {
+          const ad = dailyPlan.adHoc.find(a => a.id === item.id);
+          if (ad) {
+            ad.done = !ad.done;
+            nextDone = ad.done;
           }
-
-          function removeItem() {
-            if (item.sourceType === 'weekly') {
-              toggleObjectiveInToday(item.id, false);
-            } else {
-              const idx = dailyPlan.adHoc.findIndex(a => a.id === item.id);
-              if (idx >= 0) {
-                const gone = dailyPlan.adHoc.splice(idx, 1)[0];
-                commit();
-                showToast('One-off task deleted', {
-                  label: 'Undo',
-                  fn: () => {
-                    dailyPlan.adHoc.splice(Math.min(idx, dailyPlan.adHoc.length), 0, gone);
-                    commit();
-                  }
-                });
-              }
-            }
-          }
-
-          const check = document.createElement('button');
-          check.type = 'button';
-          check.className = 'daily-check';
-          check.setAttribute('aria-label', item.done ? 'Mark incomplete' : 'Mark complete');
-          check.textContent = item.done ? '✓' : '';
-          check.addEventListener('click', e => { e.stopPropagation(); toggleItemDone(); });
-
-          const content = document.createElement('div');
-          content.className = 'daily-item-content';
-
-          const txt = document.createElement('div');
-          txt.className = 'daily-item-text';
-          txt.textContent = item.text;
-
-          const roleLbl = document.createElement('div');
-          roleLbl.className = 'daily-item-role';
-          roleLbl.textContent = item.roleName;
-
-          content.append(txt, roleLbl);
-
-          const controls = document.createElement('div');
-          controls.className = 'daily-item-controls';
-
-          const effortBtn = document.createElement('button');
-          effortBtn.type = 'button';
-          effortBtn.className = `effort-pill ${item.effort}`;
-          effortBtn.textContent = EFFORT_META[item.effort].pill;
-          effortBtn.title = 'Click to cycle effort: Deep → Med → Light';
-          effortBtn.addEventListener('click', e => {
-            e.stopPropagation();
-            const next = nextEffort(item.effort);
-            if (item.sourceType === 'weekly') {
-              const found = findWeeklyObjective(item.id);
-              if (found) found.obj.effort = next;
-            } else {
-              const ad = dailyPlan.adHoc.find(a => a.id === item.id);
-              if (ad) ad.effort = next;
-            }
-            renderDailyDrawer();
-            saveNow();
-          });
-
-          const remBtn = document.createElement('button');
-          remBtn.type = 'button';
-          remBtn.className = 'daily-remove-btn';
-          remBtn.textContent = '×';
-          remBtn.title = item.sourceType === 'weekly' ? 'Remove from Today (keeps on Weekly board)' : 'Delete one-off task';
-          remBtn.setAttribute('aria-label', 'Remove from Today');
-          remBtn.addEventListener('click', e => { e.stopPropagation(); removeItem(); });
-
-          controls.append(effortBtn, remBtn);
-          row.append(check, content, controls);
-
-          // Swipe-left action drawer inside Daily Plan
-          const swipeActions = document.createElement('div');
-          swipeActions.className = 'daily-swipe-actions';
-
-          if (item.done) {
-            const undoBtn = document.createElement('button');
-            undoBtn.type = 'button';
-            undoBtn.className = 'drawer-btn done active';
-            undoBtn.textContent = 'Undo';
-            undoBtn.addEventListener('click', e => { e.stopPropagation(); toggleItemDone(); });
-            swipeActions.appendChild(undoBtn);
-          }
-
-          const swipeDelBtn = document.createElement('button');
-          swipeDelBtn.type = 'button';
-          swipeDelBtn.className = 'drawer-btn delete';
-          swipeDelBtn.textContent = item.sourceType === 'weekly' ? 'Remove' : 'Delete';
-          swipeDelBtn.addEventListener('click', e => { e.stopPropagation(); removeItem(); });
-          swipeActions.appendChild(swipeDelBtn);
-
-          // Tap row to dismiss an open swipe menu
-          row.addEventListener('click', e => {
-            if (swipeWrap.classList.contains('menu-open')) {
-              e.stopPropagation();
-              swipeWrap.classList.remove('menu-open');
-            }
-          });
-
-          // Touch swipe right (complete/undo) & swipe left (remove/delete)
-          let dStartX = 0, dStartY = 0, dCurrentX = 0, dAxis = null;
-          swipeWrap.addEventListener('touchstart', e => {
-            if (e.touches.length !== 1) return;
-            closeAllSwipeMenus(swipeWrap);
-            dStartX = e.touches[0].clientX;
-            dStartY = e.touches[0].clientY;
-            dCurrentX = 0;
-            dAxis = null;
-            swipeWrap.classList.add('dragging');
-          }, { passive: true });
-
-          swipeWrap.addEventListener('touchmove', e => {
-            if (e.touches.length !== 1) return;
-            const dx = e.touches[0].clientX - dStartX;
-            const dy = e.touches[0].clientY - dStartY;
-            if (!dAxis) {
-              if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
-              dAxis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
-            }
-            if (dAxis !== 'x') return;
-            e.preventDefault();
-            dCurrentX = dx;
-            if (dx > 0) {
-              row.style.transform = `translateX(${Math.min(96, dx)}px)`;
-            } else {
-              row.style.transform = 'translateX(0)';
-            }
-          }, { passive: false });
-
-          swipeWrap.addEventListener('touchend', () => {
-            swipeWrap.classList.remove('dragging');
-            if (dAxis !== 'x') { dAxis = null; dCurrentX = 0; return; }
-            row.style.transform = 'translateX(0)';
-            if (dCurrentX >= 64) {
-              swipeWrap.classList.remove('menu-open');
-              toggleItemDone();
-            } else if (dCurrentX <= -42) {
-              swipeWrap.classList.add('menu-open');
-            } else {
-              swipeWrap.classList.remove('menu-open');
-            }
-            dAxis = null;
-            dCurrentX = 0;
-          });
-
-          swipeWrap.addEventListener('touchcancel', () => {
-            swipeWrap.classList.remove('dragging');
-            row.style.transform = 'translateX(0)';
-            dAxis = null;
-            dCurrentX = 0;
-          });
-
-          swipeWrap.append(row, swipeActions);
-          list.appendChild(swipeWrap);
-        });
+        }
+        updateDailyBadges();
+        renderDailyDrawer();
+        showToast(nextDone ? 'Task completed' : 'Marked active');
+        saveNow();
       }
 
-      section.appendChild(list);
-      dailyBody.appendChild(section);
+      function removeItem() {
+        if (item.sourceType === 'weekly') {
+          toggleObjectiveInToday(item.id, false);
+        } else {
+          const i = dailyPlan.adHoc.findIndex(a => a.id === item.id);
+          if (i >= 0) {
+            const gone = dailyPlan.adHoc.splice(i, 1)[0];
+            dailyPlan.order = (dailyPlan.order || []).filter(id => id !== item.id);
+            commit();
+            showToast('One-off task deleted', {
+              label: 'Undo',
+              fn: () => {
+                dailyPlan.adHoc.splice(Math.min(i, dailyPlan.adHoc.length), 0, gone);
+                if (!dailyPlan.order.includes(gone.id)) dailyPlan.order.push(gone.id);
+                commit();
+              }
+            });
+          }
+        }
+      }
+
+      // Drag-and-drop sequence reordering
+      swipeWrap.addEventListener('dragstart', e => {
+        if (document.activeElement && document.activeElement.classList.contains('daily-step-input')) {
+          e.preventDefault();
+          return;
+        }
+        draggedId = item.id;
+        swipeWrap.classList.add('is-dragging');
+        if (e.dataTransfer) {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', item.id);
+        }
+      });
+      swipeWrap.addEventListener('dragend', () => {
+        draggedId = null;
+        list.querySelectorAll('.daily-swipe-wrap').forEach(el => {
+          el.classList.remove('is-dragging', 'drag-over-top', 'drag-over-bottom');
+        });
+      });
+      swipeWrap.addEventListener('dragover', e => {
+        if (!draggedId || draggedId === item.id) return;
+        e.preventDefault();
+        const rect = swipeWrap.getBoundingClientRect();
+        const isAfter = (e.clientY - rect.top) > rect.height / 2;
+        swipeWrap.classList.toggle('drag-over-bottom', isAfter);
+        swipeWrap.classList.toggle('drag-over-top', !isAfter);
+      });
+      swipeWrap.addEventListener('dragleave', () => {
+        swipeWrap.classList.remove('drag-over-top', 'drag-over-bottom');
+      });
+      swipeWrap.addEventListener('drop', e => {
+        e.preventDefault();
+        const sourceId = draggedId || (e.dataTransfer ? e.dataTransfer.getData('text/plain') : null);
+        const rect = swipeWrap.getBoundingClientRect();
+        const isAfter = (e.clientY - rect.top) > rect.height / 2;
+        swipeWrap.classList.remove('drag-over-top', 'drag-over-bottom');
+        if (sourceId && sourceId !== item.id) {
+          moveDailyItem(sourceId, item.id, isAfter);
+        }
+      });
+
+      const dragHandle = document.createElement('button');
+      dragHandle.type = 'button';
+      dragHandle.className = 'daily-drag-handle';
+      dragHandle.textContent = '⋮⋮';
+      dragHandle.title = 'Drag to reorder';
+      dragHandle.setAttribute('aria-label', 'Drag to reorder');
+
+      const check = document.createElement('button');
+      check.type = 'button';
+      check.className = 'daily-check';
+      check.setAttribute('aria-label', item.done ? 'Mark incomplete' : 'Mark complete');
+      check.textContent = item.done ? '✓' : '';
+      check.addEventListener('click', e => { e.stopPropagation(); toggleItemDone(); });
+
+      const content = document.createElement('div');
+      content.className = 'daily-item-content';
+
+      const topMeta = document.createElement('div');
+      topMeta.className = 'daily-item-top';
+
+      const roleLbl = document.createElement('span');
+      roleLbl.className = 'daily-item-role-tag';
+      roleLbl.textContent = item.roleName;
+      topMeta.appendChild(roleLbl);
+
+      const txt = document.createElement('div');
+      txt.className = 'daily-item-text';
+      txt.textContent = item.text;
+
+      const stepRow = document.createElement('div');
+      stepRow.className = 'daily-step-row';
+      const stepInput = document.createElement('input');
+      stepInput.type = 'text';
+      stepInput.className = 'daily-step-input';
+      stepInput.placeholder = "Today's step (optional next action)…";
+      stepInput.setAttribute('aria-label', `Today's step for ${item.text}`);
+      stepInput.value = item.dailyStep || '';
+      stepInput.addEventListener('mousedown', e => e.stopPropagation());
+      stepInput.addEventListener('click', e => e.stopPropagation());
+      stepInput.addEventListener('focus', () => { swipeWrap.draggable = false; });
+      stepInput.addEventListener('blur', () => { swipeWrap.draggable = true; });
+      stepInput.addEventListener('input', () => {
+        isSampleState = false;
+        const val = stepInput.value;
+        item.dailyStep = val;
+        if (item.sourceType === 'weekly') {
+          const found = findWeeklyObjective(item.id);
+          if (found) found.obj.dailyStep = val;
+        } else {
+          const ad = dailyPlan.adHoc.find(a => a.id === item.id);
+          if (ad) ad.dailyStep = val;
+        }
+        scheduleSave();
+      });
+      stepRow.appendChild(stepInput);
+
+      content.append(topMeta, txt, stepRow);
+
+      const controls = document.createElement('div');
+      controls.className = 'daily-item-controls';
+
+      const effortBtn = document.createElement('button');
+      effortBtn.type = 'button';
+      effortBtn.className = `effort-pill ${item.effort}`;
+      effortBtn.textContent = EFFORT_META[item.effort].pill;
+      effortBtn.title = 'Click to cycle effort: Deep → Med → Light';
+      effortBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        isSampleState = false;
+        const next = nextEffort(item.effort);
+        if (item.sourceType === 'weekly') {
+          const found = findWeeklyObjective(item.id);
+          if (found) found.obj.effort = next;
+          syncWeeklyRowUI(item.id);
+        } else {
+          const ad = dailyPlan.adHoc.find(a => a.id === item.id);
+          if (ad) ad.effort = next;
+        }
+        updateDailyBadges();
+        renderDailyDrawer();
+        saveNow();
+      });
+
+      const moveBtns = document.createElement('div');
+      moveBtns.className = 'daily-move-btns';
+      const upBtn = document.createElement('button');
+      upBtn.type = 'button';
+      upBtn.className = 'daily-move-btn';
+      upBtn.textContent = '▲';
+      upBtn.title = 'Move up';
+      upBtn.setAttribute('aria-label', 'Move up');
+      upBtn.disabled = idx === 0;
+      upBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (idx > 0) moveDailyItem(item.id, items[idx - 1].id, false);
+      });
+      const downBtn = document.createElement('button');
+      downBtn.type = 'button';
+      downBtn.className = 'daily-move-btn';
+      downBtn.textContent = '▼';
+      downBtn.title = 'Move down';
+      downBtn.setAttribute('aria-label', 'Move down');
+      downBtn.disabled = idx === items.length - 1;
+      downBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        if (idx < items.length - 1) moveDailyItem(item.id, items[idx + 1].id, true);
+      });
+      moveBtns.append(upBtn, downBtn);
+
+      const remBtn = document.createElement('button');
+      remBtn.type = 'button';
+      remBtn.className = 'daily-remove-btn';
+      remBtn.textContent = '×';
+      remBtn.title = item.sourceType === 'weekly' ? 'Remove from Today (keeps on Weekly board)' : 'Delete one-off task';
+      remBtn.setAttribute('aria-label', 'Remove from Today');
+      remBtn.addEventListener('click', e => { e.stopPropagation(); removeItem(); });
+
+      controls.append(effortBtn, moveBtns, remBtn);
+      row.append(dragHandle, check, content, controls);
+
+      // Swipe-left action drawer inside Daily Plan
+      const swipeActions = document.createElement('div');
+      swipeActions.className = 'daily-swipe-actions';
+
+      if (item.done) {
+        const undoBtn = document.createElement('button');
+        undoBtn.type = 'button';
+        undoBtn.className = 'drawer-btn done active';
+        undoBtn.textContent = 'Undo';
+        undoBtn.addEventListener('click', e => { e.stopPropagation(); toggleItemDone(); });
+        swipeActions.appendChild(undoBtn);
+      }
+
+      const swipeDelBtn = document.createElement('button');
+      swipeDelBtn.type = 'button';
+      swipeDelBtn.className = 'drawer-btn delete';
+      swipeDelBtn.textContent = item.sourceType === 'weekly' ? 'Remove' : 'Delete';
+      swipeDelBtn.addEventListener('click', e => { e.stopPropagation(); removeItem(); });
+      swipeActions.appendChild(swipeDelBtn);
+
+      // Tap row to dismiss an open swipe menu
+      row.addEventListener('click', e => {
+        if (swipeWrap.classList.contains('menu-open')) {
+          e.stopPropagation();
+          swipeWrap.classList.remove('menu-open');
+        }
+      });
+
+      // Touch swipe right (complete/undo) & swipe left (remove/delete)
+      let dStartX = 0, dStartY = 0, dCurrentX = 0, dAxis = null;
+      swipeWrap.addEventListener('touchstart', e => {
+        if (e.touches.length !== 1) return;
+        closeAllSwipeMenus(swipeWrap);
+        dStartX = e.touches[0].clientX;
+        dStartY = e.touches[0].clientY;
+        dCurrentX = 0;
+        dAxis = null;
+        swipeWrap.classList.add('dragging');
+      }, { passive: true });
+
+      swipeWrap.addEventListener('touchmove', e => {
+        if (e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - dStartX;
+        const dy = e.touches[0].clientY - dStartY;
+        if (!dAxis) {
+          if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+          dAxis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+        }
+        if (dAxis !== 'x') return;
+        e.preventDefault();
+        dCurrentX = dx;
+        if (dx > 0) {
+          row.style.transform = `translateX(${Math.min(96, dx)}px)`;
+        } else {
+          row.style.transform = 'translateX(0)';
+        }
+      }, { passive: false });
+
+      swipeWrap.addEventListener('touchend', () => {
+        swipeWrap.classList.remove('dragging');
+        if (dAxis !== 'x') { dAxis = null; dCurrentX = 0; return; }
+        row.style.transform = 'translateX(0)';
+        if (dCurrentX >= 64) {
+          swipeWrap.classList.remove('menu-open');
+          toggleItemDone();
+        } else if (dCurrentX <= -42) {
+          swipeWrap.classList.add('menu-open');
+        } else {
+          swipeWrap.classList.remove('menu-open');
+        }
+        dAxis = null;
+        dCurrentX = 0;
+      });
+
+      swipeWrap.addEventListener('touchcancel', () => {
+        swipeWrap.classList.remove('dragging');
+        row.style.transform = 'translateX(0)';
+        dAxis = null;
+        dCurrentX = 0;
+      });
+
+      swipeWrap.append(row, swipeActions);
+      list.appendChild(swipeWrap);
     });
+
+    dailyBody.appendChild(list);
   }
 
   dailySelectFab.addEventListener('click', () => setSelectTodayMode(!selectTodayMode));
@@ -1257,12 +1428,16 @@
     const val = dailyQuickInput.value.trim();
     if (!val) return;
     checkDailyRollover(false);
+    const dailyAdHocId = uid();
     dailyPlan.adHoc.push({
-      id: uid(),
+      id: dailyAdHocId,
       text: val,
       done: false,
-      effort: quickAddEffort
+      effort: quickAddEffort,
+      dailyStep: ''
     });
+    if (!Array.isArray(dailyPlan.order)) dailyPlan.order = [];
+    dailyPlan.order.push(dailyAdHocId);
     dailyQuickInput.value = '';
     warnDeepBudget();
     commit();
@@ -1323,11 +1498,11 @@
     const todayItems = getTodayItems();
     if (todayItems.length > 0) {
       lines.push('', `DAILY PLAN (${dailyPlan.date || todayKey()}):`);
-      EFFORT_LEVELS.forEach(level => {
-        const group = todayItems.filter(i => i.effort === level);
-        if (group.length > 0) {
-          lines.push(`  [${EFFORT_META[level].title}]`);
-          group.forEach(i => lines.push(`    - [${i.done ? 'x' : ' '}] ${i.text} (${i.roleName})`));
+      todayItems.forEach((i, idx) => {
+        const energy = EFFORT_META[i.effort]?.pill || i.effort;
+        lines.push(`  ${idx + 1}. [${i.done ? 'x' : ' '}] [${energy}] ${i.text} (${i.roleName})`);
+        if (i.dailyStep && i.dailyStep.trim()) {
+          lines.push(`     → Today's step: ${i.dailyStep.trim()}`);
         }
       });
     }
@@ -1342,7 +1517,10 @@
         if (validObjs.length === 0) {
           lines.push('  - (No objectives)');
         } else {
-          validObjs.forEach(obj => lines.push(`  - [${obj.done ? 'x' : ' '}] ${obj.text.trim()}`));
+          validObjs.forEach(obj => {
+            const energy = EFFORT_META[normalizeEffort(obj.effort)]?.pill || 'Med';
+            lines.push(`  - [${obj.done ? 'x' : ' '}] [${energy}] ${obj.text.trim()}`);
+          });
         }
       });
     }
@@ -2272,6 +2450,7 @@
         });
 
         ta.addEventListener('input', () => {
+          isSampleState = false;
           autoResize(ta);
           objData.text = ta.value;
           updateDailyBadges();
@@ -2283,8 +2462,9 @@
           if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); toggleDone(); return; }
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
+            isSampleState = false;
             const ci = role.objectives.findIndex(o => o.id === objData.id);
-            const created = { id: uid(), text: '', done: false, effort: 'medium', carried: 0 };
+            const created = { id: uid(), text: '', done: false, effort: 'medium', carried: 0, dailyStep: '' };
             role.objectives.splice(ci + 1, 0, created);
             const newWrap = buildObjectiveRow(created);
             objList.insertBefore(newWrap, swipeWrap.nextSibling);
@@ -2445,8 +2625,29 @@
           currentX = 0;
         });
 
+        const effortPill = document.createElement('button');
+        effortPill.type = 'button';
+        const curEff = normalizeEffort(objData.effort);
+        effortPill.className = `effort-pill objective-effort-pill ${curEff}`;
+        effortPill.textContent = EFFORT_META[curEff].pill;
+        effortPill.title = 'Click to cycle energy: Deep → Med → Light';
+        effortPill.setAttribute('aria-label', `Energy level: ${EFFORT_META[curEff].pill}`);
+        effortPill.addEventListener('click', e => {
+          e.stopPropagation();
+          isSampleState = false;
+          const next = nextEffort(normalizeEffort(objData.effort));
+          objData.effort = next;
+          effortPill.className = `effort-pill objective-effort-pill ${next}`;
+          effortPill.textContent = EFFORT_META[next].pill;
+          effortPill.setAttribute('aria-label', `Energy level: ${EFFORT_META[next].pill}`);
+          updateDailyBadges();
+          if (dailyOpen) renderDailyDrawer();
+          scheduleSave();
+        });
+
         row.appendChild(todayDot);
         row.appendChild(ta);
+        row.appendChild(effortPill);
         row.appendChild(actionsZone);
         swipeWrap.appendChild(row);
         return swipeWrap;
@@ -2499,6 +2700,7 @@
   addRoleButton.addEventListener('click', async () => {
     const name = await openModal();
     if (!name) return;
+    isSampleState = false;
     roles.push({ id: uid(), name, colorIdx: roles.length % NUM_COLORS, objectives: [] });
     render();
   });
