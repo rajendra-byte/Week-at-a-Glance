@@ -194,7 +194,11 @@ function syncHeaderHeight() {
 }
 
 function showToast(msg, action) {
-  toastEl.textContent = msg;
+  toastEl.innerHTML = '';
+  const msgEl = document.createElement('span');
+  msgEl.className = 'toast-msg';
+  msgEl.textContent = msg;
+  toastEl.appendChild(msgEl);
   const actions = Array.isArray(action) ? action : (action ? [action] : []);
   toastEl.classList.toggle('has-action', actions.length > 0);
   if (actions.length > 0) {
@@ -1221,9 +1225,9 @@ function renderDailyDrawer() {
         updateDailyBadges();
         renderDailyDrawer();
         if (nextDone && !found.obj.done) {
-          showToast('Step done! Mark weekly objective complete too?', [
+          showToast('Step done. Complete weekly objective too?', [
             {
-              label: 'Mark weekly done',
+              label: 'Mark done',
               primary: true,
               fn: () => {
                 found.obj.done = true;
