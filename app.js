@@ -105,7 +105,7 @@ let blocks = [], baseState = null;
 var planBanner = null;
 
 // Daily Planner state
-let dailyPlan = { date: null, pickedIds: [], adHoc: [], carryover: [], order: [] };
+let dailyPlan = { date: null, pickedIds: [], adHoc: [], carryover: [], order: [], dailyCompletedIds: [] };
 let dailyOpen = false;
 let selectTodayMode = false;
 let quickAddEffort = 'light';
@@ -195,17 +195,28 @@ function syncHeaderHeight() {
 
 function showToast(msg, action) {
   toastEl.textContent = msg;
-  toastEl.classList.toggle('has-action', !!action);
-  if (action) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.textContent = action.label;
-    b.onclick = () => { toastEl.classList.remove('show'); action.fn(); };
-    toastEl.appendChild(b);
+  const actions = Array.isArray(action) ? action : (action ? [action] : []);
+  toastEl.classList.toggle('has-action', actions.length > 0);
+  if (actions.length > 0) {
+    const group = document.createElement('span');
+    group.className = 'toast-actions';
+    actions.forEach(a => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      if (a.primary) b.className = 'toast-btn-primary';
+      b.textContent = a.label;
+      b.onclick = () => {
+        clearTimeout(toastTimer);
+        toastEl.classList.remove('show');
+        if (a.fn) a.fn();
+      };
+      group.appendChild(b);
+    });
+    toastEl.appendChild(group);
   }
   toastEl.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove('show'), action ? 5500 : 1800);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), actions.length > 0 ? 6000 : 1800);
 }
 
 // ─────────────────────────────────────────────
@@ -549,16 +560,17 @@ function normalizeEffort(val) {
 }
 
 function normalizeObjective(obj) {
-  if (obj && typeof obj === 'object' && obj.id && typeof obj.text === 'string' && typeof obj.done === 'boolean' &&
-    EFFORT_LEVELS.includes(obj.effort) && typeof obj.carried === 'number') return obj;
-  if (typeof obj === 'string') return { id: uid(), text: obj, done: false, effort: 'medium', carried: 0 };
+  if (typeof obj === 'string') {
+    return { id: uid(), text: obj, done: false, effort: 'medium', carried: 0, dailyStep: '', sessionsCompleted: 0 };
+  }
   return {
     id: obj?.id || uid(),
     text: typeof obj?.text === 'string' ? obj.text : '',
     done: Boolean(obj?.done),
     effort: normalizeEffort(obj?.effort),
     carried: Math.max(0, Number(obj?.carried) || 0),
-    dailyStep: typeof obj?.dailyStep === 'string' ? obj.dailyStep : ''
+    dailyStep: typeof obj?.dailyStep === 'string' ? obj.dailyStep : '',
+    sessionsCompleted: Math.max(0, Math.floor(Number(obj?.sessionsCompleted) || 0))
   };
 }
 
@@ -575,6 +587,10 @@ function normalizeRoles(rawRoles) {
 function normalizeDailyPlan(raw) {
   const base = raw && typeof raw === 'object' ? raw : {};
   const pickedIds = Array.isArray(base.pickedIds) ? Array.from(new Set(base.pickedIds.filter(id => typeof id === 'string'))) : [];
+  const pickedSet = new Set(pickedIds);
+  const dailyCompletedIds = Array.isArray(base.dailyCompletedIds)
+    ? Array.from(new Set(base.dailyCompletedIds.filter(id => typeof id === 'string' && pickedSet.has(id))))
+    : [];
   const adHoc = Array.isArray(base.adHoc)
     ? base.adHoc.map(item => ({
       id: item?.id || uid(),
@@ -593,6 +609,7 @@ function normalizeDailyPlan(raw) {
     date: typeof base.date === 'string' ? base.date : todayKey(),
     promptedDate: typeof base.promptedDate === 'string' ? base.promptedDate : '',
     pickedIds,
+    dailyCompletedIds,
     adHoc,
     order,
     carryover: Array.isArray(base.carryover)
@@ -638,11 +655,12 @@ function checkDailyRollover(saveIfChanged = true) {
   const nextCarry = [...dailyPlan.carryover];
 
   // Move unfinished weekly picks into the review list
+  const completedTodaySet = new Set(Array.isArray(dailyPlan.dailyCompletedIds) ? dailyPlan.dailyCompletedIds : []);
   dailyPlan.pickedIds.forEach(objId => {
     const found = findWeeklyObjective(objId);
     if (!found) return;
     const { role, obj } = found;
-    if (obj.done || !obj.text.trim()) return;
+    if (obj.done || completedTodaySet.has(obj.id) || !obj.text.trim()) return;
     if (!nextCarry.some(c => c.sourceType === 'weekly' && c.objId === obj.id)) {
       nextCarry.push({
         id: uid(),
@@ -678,6 +696,7 @@ function checkDailyRollover(saveIfChanged = true) {
   dailyPlan.carryover = nextCarry.slice(-CARRY_MAX);
   blocks = blocks.filter(b => b.date >= today && findWeeklyObjective(b.objId));
   dailyPlan.pickedIds = [];
+  dailyPlan.dailyCompletedIds = [];
   dailyPlan.adHoc = [];
   dailyPlan.order = [];
   dailyPlan.date = today;
@@ -720,6 +739,8 @@ function moveDailyItem(fromId, toId, insertAfter = false) {
 function getTodayItems() {
   syncDailyOrder();
   const map = new Map();
+  if (!Array.isArray(dailyPlan.dailyCompletedIds)) dailyPlan.dailyCompletedIds = [];
+  const completedTodaySet = new Set(dailyPlan.dailyCompletedIds);
   dailyPlan.pickedIds.forEach(objId => {
     const found = findWeeklyObjective(objId);
     if (!found) return;
@@ -732,7 +753,9 @@ function getTodayItems() {
       roleName: role.name,
       text: obj.text.trim(),
       dailyStep: typeof obj.dailyStep === 'string' ? obj.dailyStep : '',
-      done: Boolean(obj.done),
+      done: completedTodaySet.has(obj.id),
+      weeklyDone: Boolean(obj.done),
+      sessionsCompleted: Math.max(0, Math.floor(Number(obj.sessionsCompleted) || 0)),
       effort: normalizeEffort(obj.effort)
     });
   });
@@ -798,6 +821,16 @@ function syncWeeklyRowUI(objId) {
     todayBtn.classList.toggle('active', inToday);
     todayBtn.textContent = inToday ? 'In Today' : '+ Today';
   }
+  const sessionsBadge = wrap.querySelector('.objective-sessions-badge');
+  if (sessionsBadge) {
+    const count = Math.max(0, Math.floor(Number(obj.sessionsCompleted) || 0));
+    if (count > 0 && !obj.done) {
+      sessionsBadge.textContent = `${count} done`;
+      sessionsBadge.hidden = false;
+    } else {
+      sessionsBadge.hidden = true;
+    }
+  }
   const effortPill = wrap.querySelector('.objective-effort-pill');
   if (effortPill) {
     const eff = normalizeEffort(obj.effort);
@@ -815,6 +848,7 @@ function toggleObjectiveInToday(objId, silent = false) {
   if (idx >= 0) {
     dailyPlan.pickedIds.splice(idx, 1);
     dailyPlan.order = (dailyPlan.order || []).filter(id => id !== objId);
+    dailyPlan.dailyCompletedIds = (dailyPlan.dailyCompletedIds || []).filter(id => id !== objId);
     if (!silent) showToast('Removed from Today');
   } else {
     if (!found.obj.text.trim()) {
@@ -1167,13 +1201,46 @@ function renderDailyDrawer() {
     row.className = 'daily-item' + (item.done ? ' is-done' : '');
 
     function toggleItemDone() {
+      isSampleState = false;
       let nextDone = !item.done;
       if (item.sourceType === 'weekly') {
         const found = findWeeklyObjective(item.id);
         if (!found) return;
-        found.obj.done = !found.obj.done;
-        nextDone = found.obj.done;
+        if (!Array.isArray(dailyPlan.dailyCompletedIds)) dailyPlan.dailyCompletedIds = [];
+        const cIdx = dailyPlan.dailyCompletedIds.indexOf(item.id);
+        if (cIdx >= 0) {
+          dailyPlan.dailyCompletedIds.splice(cIdx, 1);
+          nextDone = false;
+          found.obj.sessionsCompleted = Math.max(0, (Number(found.obj.sessionsCompleted) || 0) - 1);
+        } else {
+          dailyPlan.dailyCompletedIds.push(item.id);
+          nextDone = true;
+          found.obj.sessionsCompleted = Math.max(0, (Number(found.obj.sessionsCompleted) || 0)) + 1;
+        }
         syncWeeklyRowUI(item.id);
+        updateDailyBadges();
+        renderDailyDrawer();
+        if (nextDone && !found.obj.done) {
+          showToast('Step done! Mark weekly objective complete too?', [
+            {
+              label: 'Mark weekly done',
+              primary: true,
+              fn: () => {
+                found.obj.done = true;
+                syncWeeklyRowUI(item.id);
+                updateDailyBadges();
+                if (dailyOpen) renderDailyDrawer();
+                showToast('Weekly objective completed');
+                saveNow();
+              }
+            },
+            { label: 'Keep active', fn: () => {} }
+          ]);
+        } else {
+          showToast(nextDone ? 'Step done for today' : 'Step marked active');
+        }
+        saveNow();
+        return;
       } else {
         const ad = dailyPlan.adHoc.find(a => a.id === item.id);
         if (ad) {
@@ -2716,6 +2783,13 @@ function render(skipSave = false) {
         currentX = 0;
       });
 
+      const sessionsBadge = document.createElement('span');
+      sessionsBadge.className = 'objective-sessions-badge';
+      const initialSessions = Math.max(0, Math.floor(Number(objData.sessionsCompleted) || 0));
+      sessionsBadge.textContent = `${initialSessions} done`;
+      sessionsBadge.hidden = !(initialSessions > 0 && !objData.done);
+      sessionsBadge.title = 'Daily steps completed toward this objective';
+
       const effortPill = document.createElement('button');
       effortPill.type = 'button';
       const curEff = normalizeEffort(objData.effort);
@@ -2738,6 +2812,7 @@ function render(skipSave = false) {
 
       row.appendChild(todayDot);
       row.appendChild(ta);
+      row.appendChild(sessionsBadge);
       row.appendChild(effortPill);
       row.appendChild(actionsZone);
       swipeWrap.appendChild(row);
