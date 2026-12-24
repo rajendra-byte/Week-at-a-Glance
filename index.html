@@ -17,7 +17,7 @@
   <!-- Google Identity Services -->
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <!-- Supabase Client -->
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4" defer></script>
 
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -32,6 +32,7 @@
     <div class="header-left">
       <div class="title">Weekly Planner</div>
       <span class="sync-badge" id="syncBadge">Syncing…</span>
+      <button class="sync-refresh-btn" id="syncRefreshBtn" type="button" title="Refresh from cloud" aria-label="Refresh from cloud">↻</button>
     </div>
     <div class="header-right">
       <button class="cal-btn" id="themeToggle" type="button" title="Toggle theme" aria-label="Toggle light or dark theme">Dark</button>
@@ -193,6 +194,6 @@
 
 <div class="toast" id="toast" aria-live="polite"></div>
 
-<script src="app.js"></script>
+<script src="app.js" defer></script>
 </body>
 </html>

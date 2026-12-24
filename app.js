@@ -97,6 +97,10 @@
   let cloudLoadedWithSession = false;
   let cloudReloadInFlight = false;
   let isSampleState = false;
+  let lastCloudCheckAt = 0;
+  let localUpdatedAt = 0;
+  let cloudRefreshPromise = null;
+  let hasInitialLocalState = false;
   let storageKey = STORAGE_KEY;
   let cloudVersion = 0, unsynced = false, retryDelay = 15000, midnightTimer = null, dismissedWeek = null;
   let blocks = [], baseState = null;
@@ -113,6 +117,7 @@
   // ─────────────────────────────────────────────
   const appHeader           = document.getElementById('appHeader');
   const syncBadge           = document.getElementById('syncBadge');
+  const syncRefreshBtn      = document.getElementById('syncRefreshBtn');
   const rolesContainer      = document.getElementById('rolesContainer');
   const addRoleButton       = document.getElementById('addRoleButton');
   const modalOverlay        = document.getElementById('roleModalOverlay');
@@ -1443,7 +1448,7 @@
     commit();
   });
 
-  // Check for midnight rollover if the user returns to an already-open tab the next day
+  // Check for midnight rollover & refresh latest cloud state when returning to tab/PWA
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       if (checkDailyRollover(true)) {
@@ -1451,6 +1456,14 @@
         if (dailyOpen) renderDailyDrawer();
         updateDailyBadges();
       }
+      if (hasSupabaseSession && appInitialized) {
+        refreshFromCloud({ manual: false });
+      }
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (hasSupabaseSession && appInitialized) {
+      refreshFromCloud({ manual: false });
     }
   });
 
@@ -1624,6 +1637,7 @@
       updatedAt: Date.now()
     };
     safeStorageSet(storageKey, JSON.stringify(localState));
+    localUpdatedAt = localState.updatedAt;
 
     try {
       setSyncStatus('Saving…');
@@ -1662,29 +1676,51 @@
   function scheduleDocSync() { clearTimeout(docTimer); docTimer = setTimeout(syncToGoogleDoc, 8000); }
   window.addEventListener('online', () => saveNow());
 
-  async function loadStateFromCloud() {
+  function withTimeout(promise, ms = 8000) {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Request timed out')), ms); })
+    ]).finally(() => clearTimeout(timer));
+  }
+
+  async function loadStateFromCloud(existingSession = undefined) {
     let local = null;
     try { local = JSON.parse(safeStorageGet(storageKey)); } catch {}
+    if (local && local.isSample) local = null;
     try {
-      const session = await ensureSession();
+      const session = existingSession !== undefined ? existingSession : await ensureSession();
       if (!session) throw new Error('No Supabase session');
-      const { data, error } = await db.from('planner_data').select('content').eq('user_id', session.user.id).maybeSingle();
+      const query = db.from('planner_data').select('content').eq('user_id', session.user.id).maybeSingle();
+      const { data, error } = await withTimeout(query, 8000);
       if (error) throw error;
       const cloud = data && data.content && Object.keys(data.content).length > 0 ? data.content : null;
-      if (local && local.isSample) local = null;
-      if (local && (!cloud || (local.updatedAt || 0) > (cloud.updatedAt || 0))) {
+      cloudLoadedWithSession = true;
+      lastCloudCheckAt = Date.now();
+      const localTs = Math.max(local?.updatedAt || 0, localUpdatedAt || 0);
+      const cloudTs = cloud?.updatedAt || 0;
+      if (local && (!cloud || localTs > cloudTs)) {
         pushAfterLoad = true;
         setSyncStatus('Syncing local changes…');
-        return local;
+        return { state: local, source: 'local', changed: false };
       }
       setSyncStatus('Synced');
-      cloudLoadedWithSession = true;
-      if (cloud) return cloud;
+      if (cloud) {
+        const changed = !local || cloudTs !== localTs;
+        return { state: cloud, source: 'cloud', changed };
+      }
+      return { state: null, source: 'empty', changed: false };
     } catch (e) {
-      if (e && e.message !== 'No Supabase session') console.warn('Cloud load failed:', e);
-      setSyncStatus(navigator.onLine ? 'Saved on device · sign in to sync' : 'Offline · saved on device');
+      if (e && e.message === 'No Supabase session') {
+        setSyncStatus(navigator.onLine ? 'Saved on device · sign in to sync' : 'Offline · saved on device');
+      } else if (e && e.message === 'Request timed out') {
+        setSyncStatus('Slow connection · using saved copy');
+      } else {
+        console.warn('Cloud load failed:', e);
+        setSyncStatus(navigator.onLine ? 'Sync paused · using saved copy' : 'Offline · saved on device');
+      }
+      return { state: local, source: 'error', changed: false };
     }
-    return local;
   }
 
   // ─────────────────────────────────────────────
@@ -2912,56 +2948,160 @@
     }
   }
 
+  function isActivelyTyping() {
+    const el = document.activeElement;
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || el.isContentEditable;
+  }
+
+  function applyCloudUpdateSmoothly(state, savedWallpaper) {
+    const scrollY = window.scrollY;
+    rolesContainer.classList.add('cloud-updating');
+    applyPlannerState(state, savedWallpaper);
+    safeStorageSet(storageKey, JSON.stringify(state));
+    localUpdatedAt = state.updatedAt || Date.now();
+    const rolled = checkDailyRollover(false);
+    render(true);
+    setupWeek();
+    setupPlanPrompt();
+    if (dailyOpen) renderDailyDrawer();
+    requestAnimationFrame(() => {
+      window.scrollTo(0, scrollY);
+      rolesContainer.classList.remove('cloud-updating');
+    });
+    if (rolled && !isSampleState) scheduleSave();
+  }
+
+  function refreshFromCloud({ manual = false, session = undefined } = {}) {
+    if (cloudRefreshPromise) return cloudRefreshPromise;
+    if (!manual && Date.now() - lastCloudCheckAt < 8000) return Promise.resolve();
+    if (syncRefreshBtn) {
+      syncRefreshBtn.classList.add('is-spinning');
+      syncRefreshBtn.disabled = true;
+    }
+    let savedWallpaper = null;
+    try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
+
+    cloudRefreshPromise = (async () => {
+      try {
+        const result = await loadStateFromCloud(session);
+        if (result.source === 'cloud' && result.state) {
+          if (result.changed || !hasInitialLocalState) {
+            if (!manual && hasInitialLocalState && isActivelyTyping()) {
+              showToast('Newer updates available', {
+                label: 'Refresh',
+                fn: () => applyCloudUpdateSmoothly(result.state, savedWallpaper)
+              });
+            } else {
+              applyCloudUpdateSmoothly(result.state, savedWallpaper);
+              hasInitialLocalState = true;
+              if (manual) showToast('Synced latest changes');
+            }
+          } else if (manual) {
+            showToast('Up to date');
+          }
+        } else if (result.source === 'local') {
+          if (pushAfterLoad && !isSampleState) {
+            pushAfterLoad = false;
+            scheduleSave();
+          }
+          if (manual) showToast('Local changes synced');
+        } else if (result.source === 'empty') {
+          if (!hasInitialLocalState) {
+            applyPlannerState(null, savedWallpaper);
+            render(true);
+            setupWeek();
+            setupPlanPrompt();
+          }
+          if (manual) showToast('Up to date');
+        } else if (result.source === 'error' && manual) {
+          showToast(navigator.onLine ? 'Could not reach cloud' : 'Offline · showing saved copy');
+        }
+
+        if (manual && accessToken) {
+          fetchEvents(false, null, true);
+        }
+        if (accessToken && docDirty && cloudLoadedWithSession && !isSampleState) {
+          syncToGoogleDoc();
+        }
+      } finally {
+        if (syncRefreshBtn) {
+          syncRefreshBtn.classList.remove('is-spinning');
+          syncRefreshBtn.disabled = false;
+        }
+        cloudRefreshPromise = null;
+      }
+    })();
+
+    return cloudRefreshPromise;
+  }
+
+  if (syncRefreshBtn) {
+    syncRefreshBtn.addEventListener('click', () => {
+      if (!hasSupabaseSession) {
+        signInWithGoogle();
+        return;
+      }
+      refreshFromCloud({ manual: true });
+    });
+  }
+
   async function reloadCloudStateIfNeeded() {
     if (cloudLoadedWithSession || cloudReloadInFlight) return;
     cloudReloadInFlight = true;
     try {
-      let savedWallpaper = null;
-      try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
-      const saved = await loadStateFromCloud();
-      if (saved) {
-        applyPlannerState(saved, savedWallpaper);
-        const rolled = checkDailyRollover(false);
-        render(true);
-        setupWeek();
-        setupPlanPrompt();
-        if (pushAfterLoad || rolled) scheduleSave();
-      }
-      if (accessToken && (docDirty || cloudLoadedWithSession) && !isSampleState) {
-        syncToGoogleDoc();
-      }
+      await refreshFromCloud({ manual: false });
     } finally {
       cloudReloadInFlight = false;
     }
   }
 
   // ─────────────────────────────────────────────
-  // INIT
+  // INIT (Instant local-first load)
   // ─────────────────────────────────────────────
   (async function init() {
     syncHeaderHeight();
     buildSwatches();
+
+    let savedWallpaper = null;
+    try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
+    let local = null;
+    try { local = JSON.parse(safeStorageGet(storageKey)); } catch {}
+    if (local && local.isSample) local = null;
+
+    // 1. Paint immediately from localStorage (zero network stall)
+    if (local) {
+      hasInitialLocalState = true;
+      localUpdatedAt = local.updatedAt || 0;
+      applyPlannerState(local, savedWallpaper);
+      checkDailyRollover(false);
+      render(true);
+      setupWeek();
+      setupPlanPrompt();
+    } else {
+      applyTheme('light', false);
+      if (savedWallpaper?.dataUrl) {
+        applyWallpaper(savedWallpaper.dataUrl, savedWallpaper.filename || 'wallpaper', false);
+      } else {
+        applyBackground(currentBgIdx, false);
+      }
+      rolesContainer.innerHTML = '<div class="cloud-loading-placeholder">Loading your planner…</div>';
+    }
+
+    appInitialized = true;
     initGoogleAuth();
 
+    // 2. Check session once and wire auth state changes
     const session = await ensureSession();
     hasSupabaseSession = !!session;
-    if (session) {
-      if (session.provider_token) {
-        setGoogleToken(session.provider_token, 3600);
-      } else {
-        updateAuthUI();
-        requestSilentGoogleToken();
-      }
-    } else {
-      updateAuthUI();
-    }
 
     if (db) {
       db.auth.onAuthStateChange((event, nextSession) => {
         if (event === 'SIGNED_IN' && nextSession) {
           hasSupabaseSession = true;
-          if (appInitialized && !cloudLoadedWithSession) {
-            setTimeout(() => reloadCloudStateIfNeeded(), 0);
+          if (!cloudLoadedWithSession) {
+            setTimeout(() => refreshFromCloud({ manual: false, session: nextSession }), 0);
           }
           if (nextSession.provider_token) {
             setGoogleToken(nextSession.provider_token, 3600);
@@ -2978,19 +3118,23 @@
       });
     }
 
-    let savedWallpaper = null;
-    try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
-
-    const saved = await loadStateFromCloud();
-    applyPlannerState(saved, savedWallpaper);
-
-    const rolled = checkDailyRollover(false);
-    render(true);
-    setupWeek();
-    setupPlanPrompt();
-    appInitialized = true;
-    if (accessToken && docDirty && cloudLoadedWithSession && !isSampleState) {
-      syncToGoogleDoc();
+    if (session) {
+      if (session.provider_token) {
+        setGoogleToken(session.provider_token, 3600);
+      } else {
+        updateAuthUI();
+        requestSilentGoogleToken();
+      }
+      // 3. Reconcile with Supabase in the background (no-op if unchanged)
+      await refreshFromCloud({ manual: false, session });
+    } else {
+      updateAuthUI();
+      setSyncStatus(navigator.onLine ? 'Saved on device · sign in to sync' : 'Offline · saved on device');
+      if (!hasInitialLocalState) {
+        applyPlannerState(null, savedWallpaper);
+        render(true);
+        setupWeek();
+        setupPlanPrompt();
+      }
     }
-    if ((pushAfterLoad || rolled) && !isSampleState) scheduleSave();
   })();
