@@ -238,7 +238,7 @@
       const preset = getThemePreset(s.dataset.themeId);
       const colors = isDark ? preset.dark : preset.light;
       s.style.background = `linear-gradient(135deg, ${colors.surface} 50%, ${colors.accent} 50%)`;
-      s.classList.toggle('active', !wallpaperDataUrl && preset.id === currentPalette);
+      s.classList.toggle('active', preset.id === currentPalette);
     });
   }
 
@@ -271,11 +271,6 @@
   function applyColorTheme(themeId, save = true) {
     currentPalette = VALID_THEME_IDS.has(themeId) ? themeId : 'sage';
     currentBgIdx = Math.max(0, THEME_PRESETS.findIndex(t => t.id === currentPalette));
-    wallpaperDataUrl = null;
-    wallpaperFilename = null;
-    clearWallpaperUI();
-    bgLayer.classList.remove('active');
-    bgLayer.style.backgroundImage = '';
     document.body.style.backgroundColor = '';
     document.documentElement.setAttribute('data-mode', currentTheme);
     document.documentElement.setAttribute('data-theme', currentPalette);
@@ -283,8 +278,21 @@
     updateSwatchVisuals();
     updateBgFabPreview();
     if (save) {
-      saveLocalWallpaper();
       saveNow();
+    }
+  }
+
+  function clearWallpaper(save = true) {
+    wallpaperDataUrl = null;
+    wallpaperFilename = null;
+    clearWallpaperUI();
+    bgLayer.classList.remove('active');
+    bgLayer.style.backgroundImage = '';
+    document.body.classList.remove('has-wallpaper');
+    updateSwatchVisuals();
+    updateBgFabPreview();
+    if (save) {
+      saveLocalWallpaper();
     }
   }
 
@@ -339,6 +347,7 @@
     wallpaperFilename = filename;
     bgLayer.style.backgroundImage = `url(${dataUrl})`;
     bgLayer.classList.add('active');
+    document.body.classList.add('has-wallpaper');
     updateSwatchVisuals();
     setWallpaperUI(dataUrl, filename);
     updateBgFabPreview();
@@ -399,7 +408,7 @@
   bgPickerPopover.addEventListener('click', e => e.stopPropagation());
   wallpaperUploadBtn.addEventListener('click', e => { e.stopPropagation(); wallpaperInput.click(); });
   wallpaperThumb.addEventListener('click', e => { e.stopPropagation(); wallpaperInput.click(); });
-  wallpaperClearBtn.addEventListener('click', e => { e.stopPropagation(); applyBackground(currentBgIdx, true); });
+  wallpaperClearBtn.addEventListener('click', e => { e.stopPropagation(); clearWallpaper(true); });
   wallpaperInput.addEventListener('change', async () => {
     const file = wallpaperInput.files[0];
     if (!file) return;
