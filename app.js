@@ -11,8 +11,9 @@
   const DEEP_BUDGET   = 2;
   const BLOCK_DUR     = { deep: 90, medium: 45, light: 25 };
   const WORK_START    = 9 * 60, WORK_END = 18 * 60;
-  const STORAGE_KEY   = 'weekly-planner-state';
-  const WALLPAPER_KEY = 'weekly-planner-wallpaper';
+  const STORAGE_KEY    = 'weekly-planner-state';
+  const WALLPAPER_KEY  = 'weekly-planner-wallpaper';
+  const APPEARANCE_KEY = 'weekly-planner-appearance';
 
   const EFFORT_LEVELS = ['deep', 'medium', 'light'];
   const EFFORT_META = {
@@ -21,18 +22,14 @@
     light:  { title: 'Light Work',  pill: 'Light', hint: 'Low energy & quick wins' }
   };
 
-  const BG_OPTIONS = [
-    { label: 'Mint',    light: '#eaf7f1', dark: '#091413' },
-    { label: 'Foam',    light: '#f0faf6', dark: '#0b1510' },
-    { label: 'Sage',    light: '#e4f5ed', dark: '#0d1a14' },
-    { label: 'Teal',    light: '#e0f4ef', dark: '#091211' },
-    { label: 'Chalk',   light: '#f4fcf8', dark: '#111c1a' },
-    { label: 'Forest',  light: '#dbf2e7', dark: '#091210' },
-    { label: 'Seafoam', light: '#e8f9f2', dark: '#0a1512' },
-    { label: 'Pale',    light: '#f7fdfb', dark: '#0c1917' },
-    { label: 'Deep',    light: '#d4eee2', dark: '#060e0d' },
-    { label: 'Mist',    light: '#edf8f3', dark: '#0e1a17' },
+  const THEME_PRESETS = [
+    { id: 'sage',     label: 'Sage',     light: { surface: '#eaf7f1', accent: '#285a48' }, dark: { surface: '#111c1a', accent: '#408a71' } },
+    { id: 'slate',    label: 'Slate',    light: { surface: '#eef2f7', accent: '#355c8a' }, dark: { surface: '#141c26', accent: '#6896cc' } },
+    { id: 'sand',     label: 'Sand',     light: { surface: '#f6f0e7', accent: '#9c5633' }, dark: { surface: '#1f1914', accent: '#d48c60' } },
+    { id: 'lavender', label: 'Lavender', light: { surface: '#f2eff7', accent: '#5e4b8b' }, dark: { surface: '#181524', accent: '#9c86d4' } },
+    { id: 'mono',     label: 'Mono',     light: { surface: '#f3f3f4', accent: '#1f1f23' }, dark: { surface: '#17171a', accent: '#c9c9d1' } },
   ];
+  const VALID_THEME_IDS = new Set(THEME_PRESETS.map(t => t.id));
 
   // Safe localStorage wrappers to prevent SecurityErrors inside sandboxed iframes
   function safeStorageGet(key) {
@@ -60,7 +57,8 @@
   // ─────────────────────────────────────────────
   let roles = [];
   let qotw = '';
-  let currentTheme = 'light';
+  let currentTheme = 'light';   // mode: 'light' | 'dark'
+  let currentPalette = 'sage';  // theme: 'sage' | 'slate' | 'sand' | 'lavender' | 'mono'
   let currentBgIdx = 0;
   let wallpaperDataUrl = null;
   let wallpaperFilename = null;
@@ -213,28 +211,82 @@
   // ─────────────────────────────────────────────
   // THEME & PERSONAL BACKGROUND
   // ─────────────────────────────────────────────
+  function getThemePreset(id) {
+    return THEME_PRESETS.find(t => t.id === id) || THEME_PRESETS[0];
+  }
+
+  function saveLocalAppearance() {
+    safeStorageSet(APPEARANCE_KEY, JSON.stringify({ mode: currentTheme, theme: currentPalette }));
+  }
+
+  function loadLocalAppearance() {
+    try {
+      const parsed = JSON.parse(safeStorageGet(APPEARANCE_KEY));
+      if (parsed && typeof parsed === 'object') {
+        return {
+          mode: parsed.mode === 'dark' ? 'dark' : 'light',
+          theme: VALID_THEME_IDS.has(parsed.theme) ? parsed.theme : 'sage'
+        };
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  function updateSwatchVisuals() {
+    const isDark = currentTheme === 'dark';
+    document.querySelectorAll('.bg-swatch').forEach(s => {
+      const preset = getThemePreset(s.dataset.themeId);
+      const colors = isDark ? preset.dark : preset.light;
+      s.style.background = `linear-gradient(135deg, ${colors.surface} 50%, ${colors.accent} 50%)`;
+      s.classList.toggle('active', !wallpaperDataUrl && preset.id === currentPalette);
+    });
+  }
+
   function updateBgFabPreview() {
     if (wallpaperDataUrl) {
       bgFabSwatch.style.backgroundImage = `url(${wallpaperDataUrl})`;
       bgFabSwatch.style.backgroundColor = '';
       bgFabSwatch.innerHTML = '';
     } else {
-      const opt = BG_OPTIONS[currentBgIdx] || BG_OPTIONS[0];
-      bgFabSwatch.style.backgroundImage = '';
-      bgFabSwatch.style.backgroundColor = currentTheme === 'dark' ? opt.dark : opt.light;
-      bgFabSwatch.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18" stroke-width="1.4"/></svg>';
+      const preset = getThemePreset(currentPalette);
+      const colors = currentTheme === 'dark' ? preset.dark : preset.light;
+      bgFabSwatch.style.backgroundImage = `linear-gradient(135deg, ${colors.surface} 50%, ${colors.accent} 50%)`;
+      bgFabSwatch.style.backgroundColor = '';
+      bgFabSwatch.innerHTML = '';
     }
   }
 
-  function applyTheme(theme, save = true) {
-    currentTheme = theme;
-    document.documentElement.setAttribute('data-theme', theme);
-    themeToggle.textContent = theme === 'dark' ? 'Light' : 'Dark';
-    if (!wallpaperDataUrl) applyBackground(currentBgIdx, false);
+  function applyTheme(mode, save = true) {
+    currentTheme = mode === 'dark' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-mode', currentTheme);
+    document.documentElement.setAttribute('data-theme', currentPalette);
+    themeToggle.textContent = currentTheme === 'dark' ? 'Light' : 'Dark';
+    saveLocalAppearance();
+    updateSwatchVisuals();
     updateBgFabPreview();
     if (save) saveNow();
   }
   themeToggle.addEventListener('click', () => applyTheme(currentTheme === 'light' ? 'dark' : 'light'));
+
+  function applyColorTheme(themeId, save = true) {
+    currentPalette = VALID_THEME_IDS.has(themeId) ? themeId : 'sage';
+    currentBgIdx = Math.max(0, THEME_PRESETS.findIndex(t => t.id === currentPalette));
+    wallpaperDataUrl = null;
+    wallpaperFilename = null;
+    clearWallpaperUI();
+    bgLayer.classList.remove('active');
+    bgLayer.style.backgroundImage = '';
+    document.body.style.backgroundColor = '';
+    document.documentElement.setAttribute('data-mode', currentTheme);
+    document.documentElement.setAttribute('data-theme', currentPalette);
+    saveLocalAppearance();
+    updateSwatchVisuals();
+    updateBgFabPreview();
+    if (save) {
+      saveLocalWallpaper();
+      saveNow();
+    }
+  }
 
   function saveLocalWallpaper() {
     try {
@@ -268,27 +320,18 @@
     wallpaperThumb.appendChild(img);
     wallpaperThumbIcon.style.display = 'none';
     wallpaperThumb.classList.add('has-image');
-    wallpaperNameEl.textContent = filename.length > 18 ? filename.slice(0, 15) + '…' : filename;
+    wallpaperNameEl.textContent = filename || 'wallpaper';
+    wallpaperNameEl.title = filename || 'wallpaper';
     wallpaperClearBtn.classList.add('visible');
   }
 
-  function applyBackground(idx, save = true) {
-    currentBgIdx = typeof idx === 'number' && BG_OPTIONS[idx] ? idx : 0;
-    wallpaperDataUrl = null;
-    wallpaperFilename = null;
-    clearWallpaperUI();
-    bgLayer.classList.remove('active');
-    bgLayer.style.backgroundImage = '';
-
-    const opt = BG_OPTIONS[currentBgIdx];
-    const color = currentTheme === 'dark' ? opt.dark : opt.light;
-    document.body.style.backgroundColor = color;
-    document.querySelectorAll('.bg-swatch').forEach((s, i) => s.classList.toggle('active', i === currentBgIdx));
-    updateBgFabPreview();
-    if (save) {
-      saveLocalWallpaper();
-      saveNow();
+  function applyBackground(themeOrIdx, save = true) {
+    if (typeof themeOrIdx === 'string' && VALID_THEME_IDS.has(themeOrIdx)) {
+      applyColorTheme(themeOrIdx, save);
+      return;
     }
+    const preset = THEME_PRESETS[currentBgIdx] || THEME_PRESETS[0];
+    applyColorTheme(preset.id, save);
   }
 
   function applyWallpaper(dataUrl, filename = 'wallpaper', save = true) {
@@ -296,7 +339,7 @@
     wallpaperFilename = filename;
     bgLayer.style.backgroundImage = `url(${dataUrl})`;
     bgLayer.classList.add('active');
-    document.querySelectorAll('.bg-swatch').forEach(s => s.classList.remove('active'));
+    updateSwatchVisuals();
     setWallpaperUI(dataUrl, filename);
     updateBgFabPreview();
     if (save) {
@@ -330,18 +373,20 @@
 
   function buildSwatches() {
     bgSwatchesEl.innerHTML = '';
-    BG_OPTIONS.forEach((opt, i) => {
+    THEME_PRESETS.forEach(preset => {
       const s = document.createElement('button');
       s.type = 'button';
       s.className = 'bg-swatch';
-      s.title = opt.label;
-      s.style.background = opt.light;
+      s.dataset.themeId = preset.id;
+      s.title = preset.label;
+      s.setAttribute('aria-label', `${preset.label} theme`);
       s.addEventListener('click', e => {
         e.stopPropagation();
-        applyBackground(i, true);
+        applyColorTheme(preset.id, true);
       });
       bgSwatchesEl.appendChild(s);
     });
+    updateSwatchVisuals();
   }
 
   bgFabBtn.addEventListener('click', e => {
@@ -1629,6 +1674,7 @@
       roles,
       qotw,
       theme: currentTheme,
+      colorTheme: currentPalette,
       bgIdx: currentBgIdx,
       weekStart,
       archive,
@@ -2915,12 +2961,21 @@
       dailyPlan = normalizeDailyPlan(saved.dailyPlan);
       blocks = normalizeBlocks(saved.blocks);
       baseState = saved;
-      if (typeof saved.bgIdx === 'number' && BG_OPTIONS[saved.bgIdx]) currentBgIdx = saved.bgIdx;
-      applyTheme(saved.theme === 'dark' ? 'dark' : 'light', false);
+      const localApp = loadLocalAppearance();
+      if (VALID_THEME_IDS.has(saved.colorTheme)) {
+        currentPalette = saved.colorTheme;
+      } else if (localApp && VALID_THEME_IDS.has(localApp.theme)) {
+        currentPalette = localApp.theme;
+      } else {
+        currentPalette = 'sage';
+      }
+      currentBgIdx = Math.max(0, THEME_PRESETS.findIndex(t => t.id === currentPalette));
+      const mode = saved.theme === 'dark' ? 'dark' : (saved.theme === 'light' ? 'light' : (localApp ? localApp.mode : 'light'));
+      applyTheme(mode, false);
       if (savedWallpaper?.dataUrl) {
         applyWallpaper(savedWallpaper.dataUrl, savedWallpaper.filename || 'wallpaper', false);
       } else {
-        applyBackground(currentBgIdx, false);
+        applyColorTheme(currentPalette, false);
       }
       restoreQotw(saved.qotw || '');
     } else {
@@ -3063,6 +3118,16 @@
   (async function init() {
     syncHeaderHeight();
     buildSwatches();
+    const initialAppearance = loadLocalAppearance();
+    if (initialAppearance) {
+      currentTheme = initialAppearance.mode;
+      currentPalette = initialAppearance.theme;
+      document.documentElement.setAttribute('data-mode', currentTheme);
+      document.documentElement.setAttribute('data-theme', currentPalette);
+      themeToggle.textContent = currentTheme === 'dark' ? 'Light' : 'Dark';
+      updateSwatchVisuals();
+      updateBgFabPreview();
+    }
 
     let savedWallpaper = null;
     try { savedWallpaper = JSON.parse(safeStorageGet(WALLPAPER_KEY)); } catch {}
