@@ -35,7 +35,6 @@
       <button class="sync-refresh-btn" id="syncRefreshBtn" type="button" title="Refresh from cloud" aria-label="Refresh from cloud">↻</button>
     </div>
     <div class="header-right">
-      <button class="cal-btn" id="themeToggle" type="button" title="Toggle theme" aria-label="Toggle light or dark theme">Dark</button>
       <button class="btn-add-role" id="addRoleButton" type="button">+ Add Role</button>
       <button class="cal-btn primary" id="calToggleBtn" type="button">Calendar</button>
     </div>
@@ -85,7 +84,10 @@
 <!-- FLOATING BACKGROUND PICKER (BOTTOM RIGHT) -->
 <div class="bg-fab-wrap" id="bgFabWrap">
   <div class="bg-picker-popover" id="bgPickerPopover">
-    <div class="picker-label">Background</div>
+    <div class="picker-header-row">
+      <div class="picker-label">Background</div>
+      <button class="cal-btn picker-theme-btn" id="themeToggle" type="button" title="Toggle theme" aria-label="Toggle light or dark theme">Dark</button>
+    </div>
     <div class="bg-swatches" id="bgSwatches"></div>
     <div class="picker-divider"></div>
     <div class="wallpaper-row">

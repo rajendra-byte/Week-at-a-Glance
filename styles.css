@@ -200,6 +200,18 @@ body.fit-measure *::after {
   animation: modalIn 0.16s ease;
 }
 .bg-picker-popover.open { display: block; }
+.picker-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.picker-header-row .picker-label { margin-bottom: 0; }
+.picker-theme-btn {
+  padding: 4px 11px;
+  font-size: 11px;
+}
 .picker-label {
   font-size: 10px;
   font-weight: 500;
